@@ -1,0 +1,643 @@
+#!/usr/bin/env python3
+"""
+Fold Controls emulator QA driver (spec section 10).
+
+Drives the emulator through its gRPC console: touches enter at the emulator's virtual touchscreen,
+exactly where the emulator window's own mouse input enters, and never through `adb shell input`. This
+also gives real simultaneous multi-finger gestures, which host-mouse automation cannot (spec 10.4), and it
+never touches the owner's desktop: no ydotool, no host pointer. Delivery is asserted from the diagnostic
+receiver's FoldDiag JSON log, never from screenshots alone.
+
+Usage: qa/.venv/bin/python qa/fold_qa.py [--serial emulator-5554] [--grpc 8554] [--only T02,T05]
+"""
+import argparse, fcntl, json, os, re, subprocess, sys, time
+from pathlib import Path
+
+import grpc
+from google.protobuf import empty_pb2
+sys.path.insert(0, str(Path(__file__).parent))
+import emulator_controller_pb2 as pb
+import emulator_controller_pb2_grpc as pbg
+
+ROOT = Path(__file__).resolve().parent.parent
+EVIDENCE = ROOT / "evidence"
+RECEIVER = "fold.diag/.ReceiverActivity"
+TILE = "fold.controls/.FoldTileService"
+KEY = {"W": "KEYCODE_W", "A": "KEYCODE_A", "S": "KEYCODE_S", "D": "KEYCODE_D"}
+
+
+class Device:
+    def __init__(self, serial, grpc_port):
+        self.serial = serial
+        # The QA emulator is started with `-grpc <port>` bound to localhost for this run only.
+        channel = grpc.insecure_channel(f"localhost:{grpc_port}")
+        self.emu = pbg.EmulatorControllerStub(channel)
+        self.emu.getStatus(empty_pb2.Empty(), timeout=10)
+
+    def adb(self, *args, check=True):
+        r = subprocess.run(["adb", "-s", self.serial, *args], capture_output=True, text=True, timeout=60)
+        if check and r.returncode != 0:
+            raise RuntimeError(f"adb {' '.join(args)}: {r.stderr.strip()}")
+        return r.stdout
+
+    def sh(self, cmd):
+        return self.adb("shell", cmd, check=False)
+
+    # --- host touch (display pixels in the current rotation) -----------------------------------------
+    def size(self):
+        w, h = re.search(r"cur=(\d+)x(\d+)", self.sh("dumpsys window displays")).groups()
+        return int(w), int(h)
+
+    def _native(self, x, y):
+        """gRPC touches are in the panel's natural orientation; map from the rotated display."""
+        rot = int(re.search(r"mCurrentRotation=ROTATION_(\d+)", self.sh("dumpsys window displays")).group(1)) // 90
+        w, h = self.size()
+        return {0: (x, y), 1: (h - 1 - y, x), 2: (w - 1 - x, h - 1 - y), 3: (y, w - 1 - x)}[rot] if rot else (x, y)
+
+    def touch(self, fingers):
+        """fingers: {id: (x, y) or None}. None lifts that finger. One call is one simultaneous frame."""
+        touches = []
+        for fid, pos in fingers.items():
+            if pos is None:
+                touches.append(pb.Touch(identifier=fid, pressure=0))
+            else:
+                nx, ny = self._native(*pos)
+                touches.append(pb.Touch(x=int(nx), y=int(ny), identifier=fid, pressure=1, touch_major=8))
+        self.emu.sendTouch(pb.TouchEvent(touches=touches))
+
+    def drag(self, fid, path, step_s=0.016, hold=True):
+        for p in path:
+            self.touch({fid: p}); time.sleep(step_s)
+        if not hold:
+            self.touch({fid: None})
+
+    def posture(self, value):
+        self.emu.setPosture(pb.Posture(value=value))
+
+    def screenshot(self, name):
+        EVIDENCE.mkdir(exist_ok=True)
+        path = EVIDENCE / f"{name}.png"
+        path.write_bytes(self.emu.getScreenshot(pb.ImageFormat(format=pb.ImageFormat.PNG)).image)
+        return path
+
+    # --- observation -----------------------------------------------------------------------------------
+    def clear_log(self):
+        # The emulator's 2 MiB ring rolls over in seconds under radio noise; size it up once per run.
+        if not getattr(self, "_sized", False):
+            self.adb("logcat", "-G", "16M"); self._sized = True
+        self.adb("logcat", "-c")
+
+    def receiver_events(self):
+        out = self.adb("logcat", "-d", "-s", "FoldDiag:I", "-v", "raw")
+        return [json.loads(l) for l in out.splitlines() if l.startswith("{")]
+
+    def fold_log(self):
+        return self.adb("logcat", "-d", "-s", "FoldControls:*", "-v", "brief")
+
+    def focus(self):
+        m = re.search(r"mCurrentFocus=Window\{\S+ u\d+ ([\w.]+)", self.sh("dumpsys window displays"))
+        return m.group(1) if m else None
+
+    def tasks(self):
+        rx = re.compile(r"taskId=(\d+): ([\w.]+)/\S+ bounds=\[(-?\d+),(-?\d+)\]\[(-?\d+),(-?\d+)\].*visible=(\w+)")
+        return [dict(id=int(g[0]), pkg=g[1], bounds=list(map(int, g[2:6])), visible=g[6] == "true")
+                for g in rx.findall(self.sh("am stack list"))]
+
+    def task(self, pkg):
+        return next((t for t in self.tasks() if t["pkg"] == pkg and t["visible"]), None)
+
+    def ui_nodes(self):
+        """(label, x1, y1, x2, y2) for every node; label is its text, else its content description."""
+        import xml.etree.ElementTree as ET
+        self.sh("uiautomator dump /sdcard/fold-ui.xml >/dev/null")
+        root = ET.fromstring(self.sh("cat /sdcard/fold-ui.xml"))
+        out = []
+        for n in root.iter("node"):
+            label = n.get("text") or n.get("content-desc") or ""
+            b = re.findall(r"-?\d+", n.get("bounds", ""))
+            if label and len(b) == 4:
+                out.append((label, *b))
+        return out
+
+
+class Fixture:
+    """Session setup. Opening QS and tapping the tile is labelled guest-side setup, not proof of input."""
+
+    def __init__(self, d: Device):
+        self.d = d
+
+    def tile_tap(self):
+        d = self.d
+        d.sh("cmd statusbar collapse"); time.sleep(.3)
+        d.sh("cmd statusbar expand-settings"); time.sleep(1.5)
+        for attempt in range(4):
+            if attempt == 2:
+                d.sh("cmd statusbar collapse"); time.sleep(.5); d.sh("cmd statusbar expand-settings"); time.sleep(2)
+            for text, *b in d.ui_nodes():
+                if text.startswith("Fold Controls") or text in ("GW2 Casual", "Desktop", "Needs Shizuku", "Paused", "Starting…", "Error: tap to retry"):
+                    x1, y1, x2, y2 = map(int, b)
+                    d.sh(f"input tap {(x1 + x2) // 2} {(y1 + y2) // 2}")
+                    return True
+            w, h = d.size()
+            d.sh(f"input swipe {int(w * .8)} {int(h * .3)} {int(w * .2)} {int(h * .3)} 250"); time.sleep(1)
+        raise RuntimeError("Fold Controls tile not found in Quick Settings")
+
+    def start(self, profile="gw2-casual", target=RECEIVER):
+        d = self.d
+        d.sh("am force-stop fold.controls")
+        d.sh(f"cmd statusbar add-tile {TILE}")
+        d.sh(f"am start -W -n {target}"); time.sleep(1)
+        self.select_profile(profile)
+        d.sh(f"am start -W -n {target}"); time.sleep(1)
+        d.clear_log()
+        # A tap counts once the control surface's window exists; logcat can drop lines right after -c,
+        # so it is not used to decide whether to tap again (a second tap would toggle the session off).
+        for attempt in range(2):
+            self.tile_tap()
+            for _ in range(20):
+                if self._surface_task(): break
+                time.sleep(0.25)
+            if self._surface_task(): break
+            d.sh("cmd statusbar collapse"); time.sleep(1)
+        else:
+            raise RuntimeError("tile tap did not open the control surface: " + d.fold_log()[-300:])
+        for _ in range(60):
+            log = d.fold_log()
+            if re.search("Controlling|Paused|session error", log):
+                break
+            time.sleep(0.25)
+        log = d.fold_log()
+        if "session error" in log:
+            raise RuntimeError(log)
+        if "Controlling" not in log and "Paused" in log:
+            # Focus did not reach the target after the split. The app asks the user to tap the game and
+            # press Resume; QA does the same through the touchscreen.
+            t = d.task("fold.diag")
+            if t:
+                x1, y1, x2, y2 = t["bounds"]
+                self.d.touch({9: ((x1 + x2) / 2, (y1 + y2) / 2)}); time.sleep(.05); self.d.touch({9: None}); time.sleep(.5)
+            rect = self.control_rect(); dens = int(re.search(r"(\d+)", d.sh("wm density").splitlines()[-1]).group(1)) / 160
+            self.d.touch({9: (rect[2] - 112 * dens, rect[1] + 14 * dens)}); time.sleep(.05); self.d.touch({9: None}); time.sleep(1.5)
+            if "Controlling" not in d.fold_log():
+                raise RuntimeError("could not resume: " + d.fold_log()[-300:])
+        time.sleep(0.5)
+        return self.control_rect()
+
+    def select_profile(self, profile):
+        d = self.d
+        d.sh("am start -W -n fold.controls/.SettingsActivity"); time.sleep(1)
+        name = {"gw2-casual": "GW2 Casual", "desktop": "Desktop"}[profile]
+        for text, *b in d.ui_nodes():
+            if text == name:
+                x1, y1, x2, y2 = map(int, b); d.sh(f"input tap {(x1 + x2) // 2} {(y1 + y2) // 2}"); break
+
+    def _surface_task(self):
+        out = self.d.sh("am stack list")
+        return "fold.controls/fold.controls.ControlActivity" in out and "visible=true" in next(
+            (l for l in out.splitlines() if "ControlActivity" in l and "taskId=" in l), "")
+
+    def control_rect(self):
+        t = self.d.task("fold.controls")
+        if not t:
+            raise RuntimeError("control surface not visible")
+        return t["bounds"]
+
+    def stop(self):
+        self.d.sh("am force-stop fold.controls")
+
+
+class Layout:
+    """Maps a profile component to display pixels, mirroring ControlView: a 28dp bar, then the surface."""
+
+    def __init__(self, d, rect, profile_id):
+        self.rect = rect
+        density = int(re.search(r"(\d+)", d.sh("wm density").splitlines()[-1]).group(1)) / 160
+        self.bar = 28 * density
+        self.density = density
+        src = ROOT / "input-core/src/main/resources/profiles" / f"{profile_id}.json"
+        self.components = {c["id"]: c for c in json.loads(src.read_text())["components"]}
+
+    def box(self, cid):
+        l, t, r, b = self.rect
+        w, h = r - l, b - t - self.bar
+        x, y, cw, ch = self.components[cid]["bounds"]
+        return l + x * w, t + self.bar + y * h, l + (x + cw) * w, t + self.bar + (y + ch) * h
+
+    def center(self, cid):
+        x1, y1, x2, y2 = self.box(cid)
+        return (x1 + x2) / 2, (y1 + y2) / 2
+
+    def radius(self, cid):
+        x1, y1, x2, y2 = self.box(cid)
+        return min(x2 - x1, y2 - y1) / 2
+
+
+# --- assertions on the receiver log ------------------------------------------------------------------
+def keys(events):
+    return [(e["action"], e["key"]) for e in events if e["kind"] == "key"]
+
+
+def held_after(events):
+    held = set()
+    for e in events:
+        if e["kind"] == "key":
+            (held.add if e["action"] == "down" else held.discard)(e["key"])
+    return held
+
+
+class Run:
+    def __init__(self):
+        self.results = []
+
+    def check(self, tid, name, ok, detail=""):
+        self.results.append(dict(id=tid, name=name, result="pass" if ok else "fail", detail=detail))
+        print(f"{'PASS' if ok else 'FAIL'} {tid} {name}" + (f" :: {detail}" if detail and not ok else ""))
+
+    def blocked(self, tid, name, why):
+        self.results.append(dict(id=tid, name=name, result="blocked", detail=why))
+        print(f"BLOCKED {tid} {name} :: {why}")
+
+
+def settle(d, secs=0.6):
+    time.sleep(secs)
+    return d.receiver_events()
+
+
+# --- the scenarios -----------------------------------------------------------------------------------
+def initial_downs(events):
+    return [(a, k) for (a, k), e in zip(keys(events), [e for e in events if e["kind"] == "key"]) if a == "up" or e["repeat"] == 0]
+
+
+def mouse(events):
+    return [e for e in events if e["kind"] in ("mouse", "captured")]
+
+
+def t02_t03_joystick(d, L, run):
+    cx, cy = L.center("move"); r = L.radius("move")
+    d.clear_log()
+    d.drag(1, [(cx, cy), (cx, cy - r * .5), (cx, cy - r)]); time.sleep(.3)
+    d.drag(1, [(cx + r * .7, cy - r * .7)]); time.sleep(.3)
+    d.drag(1, [(cx + r, cy)]); time.sleep(.3)
+    d.touch({1: None})
+    ev = settle(d)
+    got = initial_downs(ev)
+    want = [("down", "KEYCODE_W"), ("down", "KEYCODE_D"), ("up", "KEYCODE_W"), ("up", "KEYCODE_D")]
+    run.check("T02", "joystick cardinal/diagonal/neutral", got == want and not held_after(ev), f"got {got}")
+    import math
+    d.clear_log()
+    path = [(cx, cy)] + [(cx + r * math.cos(math.radians(a)), cy - r * math.sin(math.radians(a))) for a in [10] + [25, 20] * 10]
+    d.drag(1, path); d.touch({1: None})
+    ev = settle(d)
+    got = initial_downs(ev)
+    run.check("T03", "hysteresis: wobble across 22.5° boundary", got == [("down", "KEYCODE_D"), ("up", "KEYCODE_D")], f"got {got}")
+
+
+def capture(d, on):
+    """Pointer capture is how GFN and GW2's action camera receive mouse look; the receiver toggles it on intent."""
+    d.sh(f"am start -n {RECEIVER} --ez capture {'true' if on else 'false'}"); time.sleep(1)
+
+
+def t04_camera(d, L, run):
+    cx, cy = L.center("camera")
+    capture(d, True)
+    d.clear_log()
+    d.touch({2: (cx, cy)}); time.sleep(.2)
+    downs = mouse(settle(d, .3))
+    d.drag(2, [(cx + 10 * i, cy) for i in range(1, 11)])
+    d.touch({2: None}); time.sleep(.3)
+    d.touch({2: (cx - 200, cy + 50)}); time.sleep(.2)
+    d.drag(2, [(cx - 200, cy + 50 - 10 * i) for i in range(1, 6)])
+    d.touch({2: None})
+    ev = mouse(settle(d))
+    dx = sum(e["relX"] for e in ev); dy = sum(e["relY"] for e in ev)
+    expect_dx = 100 / L.density * 2; expect_dy = -50 / L.density * 2
+    ok = not downs and abs(dx - expect_dx) <= 2 and abs(dy - expect_dy) <= 2 and all(e["buttons"] == 0 for e in ev)
+    run.check("T04", "camera relative deltas, no jump on touch/lift/reposition (pointer captured)", ok,
+              f"touch-down events={len(downs)} dx={dx} (want {expect_dx:.1f}) dy={dy} (want {expect_dy:.1f})")
+    capture(d, False)
+    return ev
+
+
+def t05_concurrent(d, L, run):
+    mx, my = L.center("move"); r = L.radius("move")
+    cx, cy = L.center("camera"); sx, sy = L.center("skill1")
+    capture(d, True)
+    d.clear_log()
+    d.touch({1: (mx, my)}); time.sleep(.05)
+    d.touch({1: (mx, my - r)}); time.sleep(.1)
+    d.touch({1: (mx, my - r), 2: (cx, cy)}); time.sleep(.1)
+    d.touch({1: (mx, my - r), 2: (cx, cy), 3: (sx, sy)}); time.sleep(.1)
+    for i in range(1, 8):
+        d.touch({1: (mx, my - r), 2: (cx + 12 * i, cy), 3: (sx, sy)}); time.sleep(.02)
+    d.touch({3: None}); d.touch({2: None}); d.touch({1: None})
+    ev = settle(d)
+    capture(d, False)
+    k = initial_downs(ev)
+    moved = sum(e["relX"] for e in mouse(ev))
+    held_together = any(set(e.get("held", "").split(",")) >= {"KEYCODE_W", "KEYCODE_1"} for e in ev if e["kind"] == "key")
+    ok = ("down", "KEYCODE_W") in k and ("down", "KEYCODE_1") in k and held_together and moved > 0 and not held_after(ev)
+    run.check("T05", "movement + camera + skill concurrently (3 fingers)", ok, f"keys={k} dx={moved} together={held_together}")
+
+
+def t06_skill(d, L, run):
+    sx, sy = L.center("skill1")
+    d.clear_log()
+    d.touch({4: (sx, sy)}); time.sleep(.4); d.touch({4: None})
+    ev = settle(d)
+    run.check("T06", "skill hold then release: one down/up", initial_downs(ev) == [("down", "KEYCODE_1"), ("up", "KEYCODE_1")], f"{initial_downs(ev)}")
+
+
+def t07_t08_wheel(d, L, run):
+    wx, wy = L.center("wheel")
+    d.clear_log()
+    d.drag(5, [(wx, wy), (wx, wy - 60), (wx, wy - 150), (wx + 500, wy - 150), (wx, wy - 150)])
+    d.touch({5: None})
+    ev = settle(d)
+    run.check("T07", "wheel flick up commits exactly Map (M), no camera leak",
+              initial_downs(ev) == [("down", "KEYCODE_M"), ("up", "KEYCODE_M")] and not mouse(ev), f"keys={initial_downs(ev)} mouse={len(mouse(ev))}")
+    d.clear_log()
+    d.drag(5, [(wx, wy), (wx, wy - 150), (wx + 2, wy + 2)])
+    d.touch({5: None})
+    ev = settle(d)
+    run.check("T08", "wheel return to centre emits nothing", not keys(ev) and not mouse(ev), f"{keys(ev)}")
+
+
+def t09_shared(d, L, run):
+    ax, ay = L.center("map"); wx, wy = L.center("wheel")
+    d.clear_log()
+    d.touch({1: (ax, ay)}); time.sleep(.1)
+    d.drag(2, [(wx, wy), (wx, wy - 150)]); d.touch({1: (ax, ay), 2: None}); time.sleep(.3)
+    mid = initial_downs(settle(d, .2))
+    d.touch({1: None})
+    ev = settle(d)
+    ok = mid == [("down", "KEYCODE_M")] and initial_downs(ev) == [("down", "KEYCODE_M"), ("up", "KEYCODE_M")]
+    run.check("T09", "two controls share M: held until last owner lifts", ok, f"mid={mid} end={initial_downs(ev)}")
+
+
+def mouse_buttons(d, L, run):
+    lx, ly = L.center("lmb")
+    capture(d, True)
+    d.clear_log()
+    d.touch({6: (lx, ly)}); time.sleep(.2); d.touch({6: None})
+    ev = mouse(settle(d))
+    pressed = [e for e in ev if e["buttons"] & 1]
+    released = ev and ev[-1]["buttons"] == 0
+    capture(d, False)
+    run.check("F-03b", "mouse button down/up delivered (LMB, captured)", bool(pressed) and bool(released), f"{[(e['action'], e['buttons']) for e in ev]}")
+
+
+def t12_focus_loss(d, L, run):
+    mx, my = L.center("move"); r = L.radius("move")
+    d.clear_log()
+    d.touch({1: (mx, my)}); d.touch({1: (mx, my - r)}); time.sleep(.3)
+    # Something else takes focus while W is held.
+    d.sh("am start -W -a android.settings.SETTINGS"); time.sleep(1.5)
+    d.touch({1: (mx + 1, my - r)}); time.sleep(.3)
+    ev = d.receiver_events()
+    log = d.fold_log()
+    d.touch({1: None})
+    w_released = ("up", "KEYCODE_W") in keys(ev) and "KEYCODE_W" not in held_after(ev)
+    run.check("T12", "focus loss releases held keys and stops injection", w_released and "SUSPENDED" in log, f"keys={initial_downs(ev)} suspended={'SUSPENDED' in log}")
+
+
+def t13_shizuku_death(d, L, run):
+    mx, my = L.center("move"); r = L.radius("move")
+    d.clear_log()
+    d.touch({1: (mx, my)}); d.touch({1: (mx, my - r)}); time.sleep(.3)
+    pid = d.sh("pidof fold.controls:input").strip()
+    d.sh(f"kill -9 {pid}") if pid else None
+    time.sleep(1.5)
+    d.touch({1: None})
+    ev = d.receiver_events(); log = d.fold_log()
+    released = "KEYCODE_W" not in held_after(ev)
+    run.check("T13", "backend death: held keys released by device teardown, error surfaced",
+              released and "ERROR" in log, f"held={held_after(ev)} error={'ERROR' in log} pid={pid}")
+
+
+def t14_client_death(d, fx, run, L):
+    """App process killed with W held: the service's death recipient releases W; a new session starts clean."""
+    mx, my = L.center("move"); r = L.radius("move")
+    d.clear_log()
+    d.touch({1: (mx, my)}); d.touch({1: (mx, my - r)}); time.sleep(.3)
+    pid = d.sh("pidof fold.controls").strip()
+    d.sh(f"kill -9 {pid}") if pid else None
+    time.sleep(1.5)
+    d.touch({1: None})
+    ev = d.receiver_events()
+    released = ("down", "KEYCODE_W") in keys(ev) and "KEYCODE_W" not in held_after(ev)
+    fx.stop(); d.sh("cmd statusbar collapse")
+    try:
+        L2 = Layout(d, fx.start("gw2-casual"), "gw2-casual")
+        d.clear_log()
+        sx, sy = L2.center("skill1"); d.touch({1: (sx, sy)}); time.sleep(.1); d.touch({1: None})
+        fresh = initial_downs(settle(d)) == [("down", "KEYCODE_1"), ("up", "KEYCODE_1")]
+    except RuntimeError as e:
+        fresh = False
+    run.check("T14", "client death releases held keys; restart gives a clean session", released and fresh,
+              f"pid={pid} released={released} fresh={fresh}")
+
+
+def t11_screen_off(d, L, run):
+    mx, my = L.center("move"); r = L.radius("move")
+    d.clear_log()
+    d.touch({1: (mx, my)}); d.touch({1: (mx, my - r)}); time.sleep(.3)
+    d.sh("input keyevent KEYCODE_SLEEP"); time.sleep(1.5)
+    ev = d.receiver_events(); log = d.fold_log()
+    d.touch({1: None})
+    d.sh("input keyevent KEYCODE_WAKEUP"); d.sh("wm dismiss-keyguard"); time.sleep(1.5)
+    log2 = d.fold_log()
+    ok = "KEYCODE_W" not in held_after(ev) and "SUSPENDED" in log and "state=ACTIVE" not in log2.split("SUSPENDED")[-1]
+    run.check("T11a", "screen off suspends, releases, no auto-resume", ok, f"held={held_after(ev)}")
+
+
+def t11_fold(d, L, run):
+    mx, my = L.center("move"); r = L.radius("move")
+    d.clear_log()
+    d.touch({1: (mx, my)}); d.touch({1: (mx, my - r)}); time.sleep(.3)
+    d.posture(pb.Posture.POSTURE_CLOSED); time.sleep(2.5)
+    ev = d.receiver_events(); log = d.fold_log()
+    d.touch({1: None})
+    d.posture(pb.Posture.POSTURE_OPENED); time.sleep(2.5)
+    d.sh("input keyevent KEYCODE_WAKEUP"); d.sh("wm dismiss-keyguard"); time.sleep(1)
+    log2 = d.fold_log()
+    ok = "KEYCODE_W" not in held_after(ev) and ("SUSPENDED" in log or "DISABLED" in log) and "state=ACTIVE" not in log2.split("SUSPENDED")[-1]
+    run.check("T11b", "fold closed suspends, releases, no auto-resume", ok, f"held={held_after(ev)} log_tail={log[-300:]}")
+
+
+def t01_disable(d, fx, run):
+    d.clear_log()
+    fx.tile_tap(); time.sleep(3)
+    log = d.fold_log(); tasks = d.tasks()
+    controls_gone = not any(t["pkg"] == "fold.controls" and t["visible"] for t in tasks)
+    target = next((t for t in tasks if t["pkg"] == "fold.diag"), None)
+    w, h = d.size()
+    full = target and target["bounds"] == [0, 0, w, h]
+    run.check("T01", "tile disable: controls removed, target restored fullscreen", "state=DISABLED" in log and controls_gone and bool(full),
+              f"target={target and target['bounds']} controls_gone={controls_gone}")
+    m = re.search(r"latency (.*)", log)
+    return m.group(1) if m else "not recorded"
+
+
+def t10_profile_switch(d, L, run):
+    """Profile switch with a key held: everything is released before the desktop layout takes input."""
+    mx, my = L.center("move"); r = L.radius("move")
+    rect = L.rect
+    d.clear_log()
+    d.touch({1: (mx, my)}); d.touch({1: (mx, my - r)}); time.sleep(.3)
+    # The profile button sits in the bar, right of centre: width-330dp .. width-154dp.
+    bx = rect[2] - 242 * L.density; by = rect[1] + 14 * L.density
+    d.touch({7: (bx, by)}); time.sleep(.1); d.touch({7: None}); time.sleep(1.5)
+    ev = d.receiver_events(); log = d.fold_log()
+    d.touch({1: None})
+    after = log[log.find("profile=desktop"):] if "profile=desktop" in log else ""
+    ok = "KEYCODE_W" not in held_after(ev) and "state=ACTIVE" in after
+    run.check("T10", "profile switch releases held input then activates new profile", ok, f"held={held_after(ev)} log={log[-300:]}")
+
+
+def park_cursor(d, L):
+    """An uncaptured cursor goes to whatever window it is over. Steer it to the middle of the target using
+    the receiver's own reported position, with small trackpad strokes so it never runs into an edge zone."""
+    px, py = L.center("pad")
+    tx1, ty1, tx2, ty2 = d.task("fold.diag")["bounds"]
+    goal = ((tx1 + tx2) / 2, (ty1 + ty2) / 2)
+    pos = None
+    for _ in range(8):
+        d.clear_log()
+        if pos is None:
+            stroke = (0, -60)
+        else:
+            gain = L.density / (L.components["pad"].get("sensitivity", 1.5) * 2)  # touch px per cursor px
+            stroke = ((goal[0] - pos[0]) * gain, (goal[1] - pos[1]) * gain)
+            stroke = tuple(max(-250, min(250, v)) for v in stroke)
+            if abs(goal[0] - pos[0]) < 150 and abs(goal[1] - pos[1]) < 150:
+                return
+        d.drag(1, [(px, py)] + [(px + stroke[0] * i / 6, py + stroke[1] * i / 6) for i in range(1, 7)]); d.touch({1: None}); time.sleep(.5)
+        moves = [e for e in d.receiver_events() if e["kind"] == "mouse"]
+        if moves:
+            pos = (moves[-1]["x"] + tx1, moves[-1]["y"] + ty1)
+
+
+def desktop(d, L, run):
+    kb = L.components["keys"]
+    rows = kb["rows"]
+    x1, y1, x2, y2 = L.box("keys")
+    def key_center(code):
+        rh = (y2 - y1) / len(rows)
+        for ri, row in enumerate(rows):
+            total = sum(k.get("width", 1) for k in row); x = x1
+            for k in row:
+                w = (x2 - x1) * k.get("width", 1) / total
+                if k["key"] == code: return x + w / 2, y1 + rh * (ri + .5)
+                x += w
+        raise KeyError(code)
+    def tap(code, fid=1):
+        d.touch({fid: key_center(code)}); time.sleep(.06); d.touch({fid: None}); time.sleep(.06)
+    d.clear_log()
+    for c in "HI": tap(f"KEYCODE_{c}")
+    # Ctrl+C as a chord.
+    d.touch({1: key_center("KEYCODE_CTRL_LEFT")}); time.sleep(.05)
+    d.touch({1: key_center("KEYCODE_CTRL_LEFT"), 2: key_center("KEYCODE_C")}); time.sleep(.05)
+    d.touch({2: None}); time.sleep(.05); d.touch({1: None}); time.sleep(.05)
+    # Sticky shift then A, then F5.
+    tap("KEYCODE_SHIFT_LEFT"); tap("KEYCODE_A"); tap("KEYCODE_F5")
+    ev = settle(d)
+    k = initial_downs(ev)
+    chord = next((e for e in ev if e["kind"] == "key" and e["key"] == "KEYCODE_C" and e["action"] == "down"), None)
+    shifted = next((e for e in ev if e["kind"] == "key" and e["key"] == "KEYCODE_A" and e["action"] == "down"), None)
+    ok = (k[:4] == [("down", "KEYCODE_H"), ("up", "KEYCODE_H"), ("down", "KEYCODE_I"), ("up", "KEYCODE_I")]
+          and chord and chord["meta"] & 0x1000 and shifted and shifted["meta"] & 0x1
+          and ("down", "KEYCODE_F5") in k and not held_after(ev))
+    run.check("T18", "desktop typing, Ctrl+C chord meta, sticky Shift, F5", bool(ok),
+              f"keys={k} ctrl_meta={chord and chord['meta']} shift_meta={shifted and shifted['meta']}")
+    px, py = L.center("pad")
+    park_cursor(d, L)
+    d.clear_log()
+    d.drag(1, [(px, py)] + [(px + 8 * i, py) for i in range(1, 8)]); d.touch({1: None}); time.sleep(.4)
+    d.touch({1: (px, py)}); time.sleep(.05); d.touch({1: None}); time.sleep(.1)   # tap
+    d.touch({1: (px, py)}); time.sleep(.05)                                       # tap-and-hold drag
+    d.drag(1, [(px + 8 * i, py) for i in range(1, 6)]); d.touch({1: None}); time.sleep(.4)
+    d.touch({1: (px, py), 2: (px + 120, py)}); time.sleep(.03)                    # two-finger scroll
+    for i in range(1, 8): d.touch({1: (px, py + 20 * i), 2: (px + 120, py + 20 * i)}); time.sleep(.02)
+    d.touch({1: None, 2: None})
+    ev = mouse(settle(d))
+    moved = sum(e["relX"] for e in ev if e["buttons"] == 0)
+    dragged = [e for e in ev if e["buttons"] & 1 and e["relX"] > 0]
+    scrolled = sum(e["vscroll"] for e in ev)
+    ok = moved > 0 and dragged and scrolled < 0 and ev[-1]["buttons"] == 0
+    run.check("T19", "trackpad move, tap, drag with LMB held, two-finger scroll", bool(ok),
+              f"moved={moved} drag_events={len(dragged)} vscroll={scrolled} last_buttons={ev and ev[-1]['buttons']}")
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--serial", default="emulator-5554")
+    ap.add_argument("--grpc", type=int, default=8554)
+    a = ap.parse_args()
+    latency = "not recorded"
+    EVIDENCE.mkdir(exist_ok=True)
+    lock = open(f"/tmp/fold-qa-{a.serial}.lock", "w")
+    fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)  # one interactive worker per emulator
+    d = Device(a.serial, a.grpc)
+    fx = Fixture(d)
+    run = Run()
+    meta = dict(serial=a.serial, sdk=d.sh("getprop ro.build.version.sdk").strip(), release=d.sh("getprop ro.build.version.release").strip(),
+                device=d.sh("getprop ro.product.model").strip(), shizuku=d.sh("dumpsys package moe.shizuku.privileged.api | grep -m1 versionName").strip(),
+                commit=subprocess.run(["git", "-C", str(ROOT), "rev-parse", "--short", "HEAD"], capture_output=True, text=True).stdout.strip())
+    d.sh("settings put system accelerometer_rotation 0"); d.sh("settings put system user_rotation 1")
+    d.posture(pb.Posture.POSTURE_OPENED)
+    try:
+        rect = fx.start("gw2-casual")
+        L = Layout(d, rect, "gw2-casual")
+        tgt = d.task("fold.diag")
+        run.check("F-04", "target upper, controls lower, target keeps focus",
+                  tgt["bounds"][3] <= rect[1] and d.focus() == "fold.diag", f"target={tgt['bounds']} control={rect} focus={d.focus()}")
+        d.screenshot("gaming-active")
+        log = d.fold_log()
+        run.check("F-01", "Shizuku UserService connects as shell and arms", "state=ACTIVE" in log, log[-300:])
+        t02_t03_joystick(d, L, run)
+        cam = t04_camera(d, L, run)
+        run.check("F-03", "captured pointer receives SOURCE_MOUSE_RELATIVE deltas", bool(cam) and all(e["source"] == 0x20004 for e in cam),
+                  f"sources={sorted({e['source'] for e in cam})}")
+        mouse_buttons(d, L, run)
+        t05_concurrent(d, L, run)
+        t06_skill(d, L, run)
+        t07_t08_wheel(d, L, run)
+        t09_shared(d, L, run)
+        t10_profile_switch(d, L, run)
+        L = Layout(d, fx.control_rect(), "desktop")
+        d.screenshot("desktop-active")
+        desktop(d, L, run)
+        fx.select_profile("gw2-casual")
+        latency = t01_disable(d, fx, run)
+        print("latency (touch -> backend ack, emulator):", latency)
+
+        L = Layout(d, fx.start("gw2-casual"), "gw2-casual")
+        t12_focus_loss(d, L, run)
+        L = Layout(d, fx.start("gw2-casual"), "gw2-casual")
+        t11_screen_off(d, L, run)
+        L = Layout(d, fx.start("gw2-casual"), "gw2-casual")
+        t11_fold(d, L, run)
+        L = Layout(d, fx.start("gw2-casual"), "gw2-casual")
+        t13_shizuku_death(d, L, run)
+        L = Layout(d, fx.start("gw2-casual"), "gw2-casual")
+        t14_client_death(d, fx, run, L)
+    finally:
+        for fid in range(1, 8):
+            try: d.touch({fid: None})
+            except Exception: pass
+        d.posture(pb.Posture.POSTURE_OPENED)
+        fx.stop()
+    meta["latency"] = latency
+    for tid, why in [("F-05/T16/T17", "needs the owner's Pixel and GeForce NOW (physical gate)"),
+                     ("T20", "Linux desktop session (Termux X11/Andronix) not installed on the emulator")]:
+        run.blocked(tid, "physical/manual", why)
+    report = dict(meta=meta, results=run.results)
+    (EVIDENCE / "report.json").write_text(json.dumps(report, indent=1))
+    fails = [r for r in run.results if r["result"] == "fail"]
+    print(f"\n{sum(r['result'] == 'pass' for r in run.results)} pass, {len(fails)} fail, "
+          f"{sum(r['result'] == 'blocked' for r in run.results)} blocked -> {EVIDENCE / 'report.json'}")
+    sys.exit(1 if fails else 0)
+
+
+if __name__ == "__main__":
+    main()

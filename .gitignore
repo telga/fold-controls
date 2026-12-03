@@ -4,3 +4,7 @@ local.properties
 *.apk
 /evidence/
 .kotlin/
+qa/.venv/
+qa/proto/
+qa/emulator_controller_pb2*.py
+__pycache__/
