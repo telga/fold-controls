@@ -1,0 +1,335 @@
+{
+ "schemaVersion": 1,
+ "id": "desktop",
+ "name": "Desktop",
+ "mode": "desktop",
+ "target": {
+  "packageName": null
+ },
+ "components": [
+  {
+   "id": "keys",
+   "type": "keyboard",
+   "bounds": [
+    0.0,
+    0.0,
+    0.7,
+    1.0
+   ],
+   "rows": [
+    [
+     {
+      "key": "KEYCODE_ESCAPE"
+     },
+     {
+      "key": "KEYCODE_F1"
+     },
+     {
+      "key": "KEYCODE_F2"
+     },
+     {
+      "key": "KEYCODE_F3"
+     },
+     {
+      "key": "KEYCODE_F4"
+     },
+     {
+      "key": "KEYCODE_F5"
+     },
+     {
+      "key": "KEYCODE_F6"
+     },
+     {
+      "key": "KEYCODE_F7"
+     },
+     {
+      "key": "KEYCODE_F8"
+     },
+     {
+      "key": "KEYCODE_F9"
+     },
+     {
+      "key": "KEYCODE_F10"
+     },
+     {
+      "key": "KEYCODE_F11"
+     },
+     {
+      "key": "KEYCODE_F12"
+     },
+     {
+      "key": "KEYCODE_INSERT"
+     },
+     {
+      "key": "KEYCODE_FORWARD_DEL"
+     },
+     {
+      "key": "KEYCODE_MOVE_HOME"
+     },
+     {
+      "key": "KEYCODE_MOVE_END"
+     },
+     {
+      "key": "KEYCODE_PAGE_UP"
+     },
+     {
+      "key": "KEYCODE_PAGE_DOWN"
+     }
+    ],
+    [
+     {
+      "key": "KEYCODE_GRAVE"
+     },
+     {
+      "key": "KEYCODE_1"
+     },
+     {
+      "key": "KEYCODE_2"
+     },
+     {
+      "key": "KEYCODE_3"
+     },
+     {
+      "key": "KEYCODE_4"
+     },
+     {
+      "key": "KEYCODE_5"
+     },
+     {
+      "key": "KEYCODE_6"
+     },
+     {
+      "key": "KEYCODE_7"
+     },
+     {
+      "key": "KEYCODE_8"
+     },
+     {
+      "key": "KEYCODE_9"
+     },
+     {
+      "key": "KEYCODE_0"
+     },
+     {
+      "key": "KEYCODE_MINUS"
+     },
+     {
+      "key": "KEYCODE_EQUALS"
+     },
+     {
+      "key": "KEYCODE_DEL",
+      "width": 2
+     }
+    ],
+    [
+     {
+      "key": "KEYCODE_TAB",
+      "width": 1.5
+     },
+     {
+      "key": "KEYCODE_Q"
+     },
+     {
+      "key": "KEYCODE_W"
+     },
+     {
+      "key": "KEYCODE_E"
+     },
+     {
+      "key": "KEYCODE_R"
+     },
+     {
+      "key": "KEYCODE_T"
+     },
+     {
+      "key": "KEYCODE_Y"
+     },
+     {
+      "key": "KEYCODE_U"
+     },
+     {
+      "key": "KEYCODE_I"
+     },
+     {
+      "key": "KEYCODE_O"
+     },
+     {
+      "key": "KEYCODE_P"
+     },
+     {
+      "key": "KEYCODE_LEFT_BRACKET"
+     },
+     {
+      "key": "KEYCODE_RIGHT_BRACKET"
+     },
+     {
+      "key": "KEYCODE_BACKSLASH",
+      "width": 1.5
+     }
+    ],
+    [
+     {
+      "key": "KEYCODE_CAPS_LOCK",
+      "width": 1.75
+     },
+     {
+      "key": "KEYCODE_A"
+     },
+     {
+      "key": "KEYCODE_S"
+     },
+     {
+      "key": "KEYCODE_D"
+     },
+     {
+      "key": "KEYCODE_F"
+     },
+     {
+      "key": "KEYCODE_G"
+     },
+     {
+      "key": "KEYCODE_H"
+     },
+     {
+      "key": "KEYCODE_J"
+     },
+     {
+      "key": "KEYCODE_K"
+     },
+     {
+      "key": "KEYCODE_L"
+     },
+     {
+      "key": "KEYCODE_SEMICOLON"
+     },
+     {
+      "key": "KEYCODE_APOSTROPHE"
+     },
+     {
+      "key": "KEYCODE_ENTER",
+      "width": 2.25
+     }
+    ],
+    [
+     {
+      "key": "KEYCODE_SHIFT_LEFT",
+      "width": 2.25
+     },
+     {
+      "key": "KEYCODE_Z"
+     },
+     {
+      "key": "KEYCODE_X"
+     },
+     {
+      "key": "KEYCODE_C"
+     },
+     {
+      "key": "KEYCODE_V"
+     },
+     {
+      "key": "KEYCODE_B"
+     },
+     {
+      "key": "KEYCODE_N"
+     },
+     {
+      "key": "KEYCODE_M"
+     },
+     {
+      "key": "KEYCODE_COMMA"
+     },
+     {
+      "key": "KEYCODE_PERIOD"
+     },
+     {
+      "key": "KEYCODE_SLASH"
+     },
+     {
+      "key": "KEYCODE_SHIFT_RIGHT",
+      "width": 1.75
+     },
+     {
+      "key": "KEYCODE_DPAD_UP"
+     }
+    ],
+    [
+     {
+      "key": "KEYCODE_CTRL_LEFT",
+      "width": 1.5
+     },
+     {
+      "key": "KEYCODE_META_LEFT"
+     },
+     {
+      "key": "KEYCODE_ALT_LEFT",
+      "width": 1.25
+     },
+     {
+      "key": "KEYCODE_SPACE",
+      "width": 6
+     },
+     {
+      "key": "KEYCODE_ALT_RIGHT",
+      "width": 1.25
+     },
+     {
+      "key": "KEYCODE_CTRL_RIGHT",
+      "width": 1.25
+     },
+     {
+      "key": "KEYCODE_DPAD_LEFT"
+     },
+     {
+      "key": "KEYCODE_DPAD_DOWN"
+     },
+     {
+      "key": "KEYCODE_DPAD_RIGHT"
+     }
+    ]
+   ]
+  },
+  {
+   "id": "pad",
+   "type": "trackpad",
+   "bounds": [
+    0.71,
+    0.0,
+    0.29,
+    0.84
+   ],
+   "sensitivity": 1.5,
+   "tapToClick": true
+  },
+  {
+   "id": "pad-left",
+   "type": "button",
+   "bounds": [
+    0.71,
+    0.85,
+    0.145,
+    0.15
+   ],
+   "action": {
+    "type": "mouse",
+    "code": "MOUSE_LEFT"
+   },
+   "label": "Left"
+  },
+  {
+   "id": "pad-right",
+   "type": "button",
+   "bounds": [
+    0.855,
+    0.85,
+    0.145,
+    0.15
+   ],
+   "action": {
+    "type": "mouse",
+    "code": "MOUSE_RIGHT"
+   },
+   "label": "Right"
+  }
+ ]
+}

@@ -1,0 +1,473 @@
+{
+ "schemaVersion": 1,
+ "id": "gw2-casual",
+ "name": "GW2 Casual",
+ "mode": "gaming",
+ "target": {
+  "packageName": null
+ },
+ "components": [
+  {
+   "id": "move",
+   "type": "joystick",
+   "bounds": [
+    0.02,
+    0.2,
+    0.29,
+    0.62
+   ],
+   "keys": {
+    "up": "KEYCODE_W",
+    "down": "KEYCODE_S",
+    "left": "KEYCODE_A",
+    "right": "KEYCODE_D"
+   },
+   "deadzone": 0.18,
+   "hysteresisDegrees": 5,
+   "floating": true
+  },
+  {
+   "id": "camera",
+   "type": "cameraZone",
+   "bounds": [
+    0.42,
+    0.2,
+    0.37,
+    0.6
+   ],
+   "sensitivityX": 1.0,
+   "sensitivityY": 1.0
+  },
+  {
+   "id": "map",
+   "type": "button",
+   "bounds": [
+    0.01,
+    0.02,
+    0.1,
+    0.15
+   ],
+   "action": {
+    "type": "key",
+    "code": "KEYCODE_M"
+   },
+   "label": "Map"
+  },
+  {
+   "id": "inventory",
+   "type": "button",
+   "bounds": [
+    0.12,
+    0.02,
+    0.1,
+    0.15
+   ],
+   "action": {
+    "type": "key",
+    "code": "KEYCODE_I"
+   },
+   "label": "Inv"
+  },
+  {
+   "id": "hero",
+   "type": "button",
+   "bounds": [
+    0.23,
+    0.02,
+    0.1,
+    0.15
+   ],
+   "action": {
+    "type": "key",
+    "code": "KEYCODE_H"
+   },
+   "label": "Hero"
+  },
+  {
+   "id": "target",
+   "type": "button",
+   "bounds": [
+    0.34,
+    0.02,
+    0.1,
+    0.15
+   ],
+   "action": {
+    "type": "key",
+    "code": "KEYCODE_TAB"
+   },
+   "label": "Target"
+  },
+  {
+   "id": "f1",
+   "type": "button",
+   "bounds": [
+    0.45,
+    0.02,
+    0.1,
+    0.15
+   ],
+   "action": {
+    "type": "key",
+    "code": "KEYCODE_F1"
+   },
+   "label": "F1"
+  },
+  {
+   "id": "f2",
+   "type": "button",
+   "bounds": [
+    0.56,
+    0.02,
+    0.1,
+    0.15
+   ],
+   "action": {
+    "type": "key",
+    "code": "KEYCODE_F2"
+   },
+   "label": "F2"
+  },
+  {
+   "id": "f3",
+   "type": "button",
+   "bounds": [
+    0.67,
+    0.02,
+    0.1,
+    0.15
+   ],
+   "action": {
+    "type": "key",
+    "code": "KEYCODE_F3"
+   },
+   "label": "F3"
+  },
+  {
+   "id": "f4",
+   "type": "button",
+   "bounds": [
+    0.78,
+    0.02,
+    0.1,
+    0.15
+   ],
+   "action": {
+    "type": "key",
+    "code": "KEYCODE_F4"
+   },
+   "label": "F4"
+  },
+  {
+   "id": "escape",
+   "type": "button",
+   "bounds": [
+    0.89,
+    0.02,
+    0.1,
+    0.15
+   ],
+   "action": {
+    "type": "key",
+    "code": "KEYCODE_ESCAPE"
+   },
+   "label": "Esc"
+  },
+  {
+   "id": "skill1",
+   "type": "button",
+   "bounds": [
+    0.8,
+    0.2,
+    0.09,
+    0.15
+   ],
+   "action": {
+    "type": "key",
+    "code": "KEYCODE_1"
+   },
+   "label": "1"
+  },
+  {
+   "id": "skill2",
+   "type": "button",
+   "bounds": [
+    0.9,
+    0.2,
+    0.09,
+    0.15
+   ],
+   "action": {
+    "type": "key",
+    "code": "KEYCODE_2"
+   },
+   "label": "2"
+  },
+  {
+   "id": "skill3",
+   "type": "button",
+   "bounds": [
+    0.8,
+    0.36,
+    0.09,
+    0.15
+   ],
+   "action": {
+    "type": "key",
+    "code": "KEYCODE_3"
+   },
+   "label": "3"
+  },
+  {
+   "id": "skill4",
+   "type": "button",
+   "bounds": [
+    0.9,
+    0.36,
+    0.09,
+    0.15
+   ],
+   "action": {
+    "type": "key",
+    "code": "KEYCODE_4"
+   },
+   "label": "4"
+  },
+  {
+   "id": "skill5",
+   "type": "button",
+   "bounds": [
+    0.8,
+    0.52,
+    0.09,
+    0.15
+   ],
+   "action": {
+    "type": "key",
+    "code": "KEYCODE_5"
+   },
+   "label": "5"
+  },
+  {
+   "id": "skill6",
+   "type": "button",
+   "bounds": [
+    0.9,
+    0.52,
+    0.09,
+    0.15
+   ],
+   "action": {
+    "type": "key",
+    "code": "KEYCODE_6"
+   },
+   "label": "6"
+  },
+  {
+   "id": "skill7",
+   "type": "button",
+   "bounds": [
+    0.8,
+    0.68,
+    0.09,
+    0.15
+   ],
+   "action": {
+    "type": "key",
+    "code": "KEYCODE_7"
+   },
+   "label": "7"
+  },
+  {
+   "id": "skill8",
+   "type": "button",
+   "bounds": [
+    0.9,
+    0.68,
+    0.09,
+    0.15
+   ],
+   "action": {
+    "type": "key",
+    "code": "KEYCODE_8"
+   },
+   "label": "8"
+  },
+  {
+   "id": "skill9",
+   "type": "button",
+   "bounds": [
+    0.8,
+    0.84,
+    0.09,
+    0.15
+   ],
+   "action": {
+    "type": "key",
+    "code": "KEYCODE_9"
+   },
+   "label": "9"
+  },
+  {
+   "id": "skill0",
+   "type": "button",
+   "bounds": [
+    0.9,
+    0.84,
+    0.09,
+    0.15
+   ],
+   "action": {
+    "type": "key",
+    "code": "KEYCODE_0"
+   },
+   "label": "0"
+  },
+  {
+   "id": "interact",
+   "type": "button",
+   "bounds": [
+    0.32,
+    0.2,
+    0.09,
+    0.18
+   ],
+   "action": {
+    "type": "key",
+    "code": "KEYCODE_F"
+   },
+   "label": "Interact"
+  },
+  {
+   "id": "swap",
+   "type": "button",
+   "bounds": [
+    0.32,
+    0.4,
+    0.09,
+    0.18
+   ],
+   "action": {
+    "type": "key",
+    "code": "KEYCODE_GRAVE"
+   },
+   "label": "Swap"
+  },
+  {
+   "id": "jump",
+   "type": "button",
+   "bounds": [
+    0.02,
+    0.84,
+    0.14,
+    0.15
+   ],
+   "action": {
+    "type": "key",
+    "code": "KEYCODE_SPACE"
+   },
+   "label": "Jump"
+  },
+  {
+   "id": "dodge",
+   "type": "button",
+   "bounds": [
+    0.17,
+    0.84,
+    0.14,
+    0.15
+   ],
+   "action": {
+    "type": "key",
+    "code": "KEYCODE_V"
+   },
+   "label": "Dodge"
+  },
+  {
+   "id": "wheel",
+   "type": "radialMenu",
+   "bounds": [
+    0.32,
+    0.62,
+    0.09,
+    0.36
+   ],
+   "label": "Menu",
+   "deadzoneDp": 24,
+   "sectors": [
+    {
+     "label": "Map",
+     "action": {
+      "type": "key",
+      "code": "KEYCODE_M"
+     }
+    },
+    {
+     "label": "Inventory",
+     "action": {
+      "type": "key",
+      "code": "KEYCODE_I"
+     }
+    },
+    {
+     "label": "Hero",
+     "action": {
+      "type": "key",
+      "code": "KEYCODE_H"
+     }
+    },
+    {
+     "label": "Trading",
+     "action": {
+      "type": "key",
+      "code": "KEYCODE_O"
+     }
+    },
+    {
+     "label": "Swap",
+     "action": {
+      "type": "key",
+      "code": "KEYCODE_GRAVE"
+     }
+    },
+    {
+     "label": "Escape",
+     "action": {
+      "type": "key",
+      "code": "KEYCODE_ESCAPE"
+     }
+    }
+   ]
+  },
+  {
+   "id": "lmb",
+   "type": "button",
+   "bounds": [
+    0.42,
+    0.82,
+    0.18,
+    0.16
+   ],
+   "action": {
+    "type": "mouse",
+    "code": "MOUSE_LEFT"
+   },
+   "label": "LMB"
+  },
+  {
+   "id": "rmb",
+   "type": "button",
+   "bounds": [
+    0.61,
+    0.82,
+    0.18,
+    0.16
+   ],
+   "action": {
+    "type": "mouse",
+    "code": "MOUSE_RIGHT"
+   },
+   "label": "RMB"
+  }
+ ]
+}
