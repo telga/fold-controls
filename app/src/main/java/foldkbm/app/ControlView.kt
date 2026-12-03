@@ -2,48 +2,35 @@ package foldkbm.app
 
 import android.content.Context
 import android.graphics.Canvas
-import android.graphics.Color
-import android.graphics.Paint
 import android.graphics.RectF
 import android.os.SystemClock
 import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
 import android.view.View
-import foldkbm.core.ButtonControl
-import foldkbm.core.CameraControl
 import foldkbm.core.InputCommand
-import foldkbm.core.JoystickControl
-import foldkbm.core.KeyboardControl
 import foldkbm.core.Profile
 import foldkbm.core.RadialControl
 import foldkbm.core.Session
 import foldkbm.core.Surface
-import foldkbm.core.TrackpadControl
-import kotlin.math.PI
-import kotlin.math.cos
-import kotlin.math.sin
 
-/**
- * Renders the active profile and feeds raw MotionEvents to the engine by pointer ID (GM-12). No privileged
- * work here: the view only hands engine output to the Controller.
- */
+/** Geometry and input delivery stay in Surface; animation is only a drawing state. */
 class ControlView(context: Context) : View(context) {
     private var surface: Surface? = null
     private var builtFor: Triple<Profile?, Int, Int>? = null
     private val dp = resources.displayMetrics.density
-    private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
-    private val stroke = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = 1.5f * dp }
-    private val label = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.rgb(239, 244, 239); textAlign = Paint.Align.CENTER; textSize = 13 * dp; isFakeBoldText = true }
-    private val header = Paint(label).apply { textAlign = Paint.Align.LEFT; textSize = 12 * dp; isFakeBoldText = false }
-    private val onChange: () -> Unit = { post { rebuildIfNeeded(); invalidate() } }
+    private val art = ControlArtwork(context)
+    private val onChange: () -> Unit = { post { rebuildIfNeeded(); if (Controller.session.state != Session.State.ACTIVE) { clearWheel(); art.resetPresses() }; invalidate() } }
     private var modeBar = RectF()
     private var stopRect = RectF()
     private var resumeRect = RectF()
 
-    init {
-        setBackgroundColor(Color.rgb(20, 24, 25))
-        isHapticFeedbackEnabled = true
-    }
+    private var wheelVisual: RadialControl? = null
+    private var wheelOpenedAt = 0L
+    private var wheelClosedAt = 0L
+    private var wheelSelectedAt = 0L
+    private var wheelLastSector: Int? = null
+
+    init { setBackgroundColor(Ui.background); isHapticFeedbackEnabled = true }
 
     override fun onAttachedToWindow() { super.onAttachedToWindow(); Controller.observe(onChange) }
     override fun onDetachedFromWindow() { Controller.unobserve(onChange); cancelGestures(); super.onDetachedFromWindow() }
@@ -65,17 +52,22 @@ class ControlView(context: Context) : View(context) {
     }
 
     private val barHeight get() = 28 * dp
-    private val padding get() = 6 * dp
-
-    /** Where controls live: below the bar, inside the system insets. Touch and draw both use this origin. */
+    private val padding get() = Ui.spaceSmallDp * dp
+    /** Drawing and touch share this origin. The wheel stays clamped inside the same surface. */
     private val areaLeft get() = insets.left + padding
     private val areaTop get() = barHeight + padding
+
+    private fun clearWheel() {
+        wheelVisual = null; wheelClosedAt = 0L; wheelLastSector = null
+    }
 
     private fun rebuildIfNeeded() {
         val p = Controller.profile ?: return
         val key = Triple(p, width, height)
         if (key == builtFor || width == 0) return
         surface?.let { Controller.dispatch(it.cancelAll(SystemClock.uptimeMillis()), SystemClock.elapsedRealtimeNanos()) }
+        clearWheel()
+        art.resetPresses()
         builtFor = key
         val w = width - insets.left - insets.right - 2 * padding
         val h = height - barHeight - insets.bottom - 2 * padding
@@ -83,6 +75,8 @@ class ControlView(context: Context) : View(context) {
     }
 
     fun cancelGestures() {
+        clearWheel()
+        art.resetPresses()
         val s = surface ?: return
         Controller.dispatch(s.cancelAll(SystemClock.uptimeMillis()), SystemClock.elapsedRealtimeNanos())
         invalidate()
@@ -101,6 +95,8 @@ class ControlView(context: Context) : View(context) {
         val out = mutableListOf<InputCommand>()
         val t = e.eventTime
         val ox = areaLeft; val oy = areaTop
+        val wheelBefore = s.controls.filterIsInstance<RadialControl>().firstOrNull { it.open }
+        val sectorBefore = wheelBefore?.highlighted
         val sectorsBefore = wheelSectors(s)
         when (e.actionMasked) {
             MotionEvent.ACTION_DOWN, MotionEvent.ACTION_POINTER_DOWN ->
@@ -114,19 +110,29 @@ class ControlView(context: Context) : View(context) {
                 out += if (e.flags and MotionEvent.FLAG_CANCELED != 0) s.cancel(e.getPointerId(idx), t) else s.up(e.getPointerId(idx), t)
             MotionEvent.ACTION_CANCEL -> out += s.cancelAll(t)
         }
+        val wheelAfter = s.controls.filterIsInstance<RadialControl>().firstOrNull { it.open }
         if (out.any { it !is InputCommand.Move }) performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
-        if (wheelSectors(s).zip(sectorsBefore).any { (now, was) -> now != was && now != null }) performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+        if (wheelSectors(s).zip(sectorsBefore).any { (next, was) -> next != was && next != null }) performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+        // Dispatch input first. All timestamps below are cosmetic; animations cannot hold a key or delay a flick.
         Controller.dispatch(out, now)
+        if (e.actionMasked == MotionEvent.ACTION_CANCEL || e.flags and MotionEvent.FLAG_CANCELED != 0) clearWheel()
+        else when {
+            wheelBefore == null && wheelAfter != null -> { wheelVisual = wheelAfter; wheelOpenedAt = t; wheelClosedAt = 0L; wheelLastSector = null }
+            wheelBefore != null && wheelAfter == null -> { wheelVisual = wheelBefore; wheelClosedAt = t; wheelLastSector = sectorBefore }
+            wheelAfter != null && wheelAfter.highlighted != wheelLastSector -> {
+                wheelVisual = wheelAfter; wheelLastSector = wheelAfter.highlighted; wheelSelectedAt = t
+            }
+        }
         invalidate()
         return true
     }
 
     private fun wheelSectors(s: Surface) = s.controls.filterIsInstance<RadialControl>().map { it.highlighted }
 
-    /** UX-04: the mode bar only reacts to a fresh touch-down in the bar, so a gesture can never switch modes. */
+    /** UX-04: fresh touches in the bar only; no held gesture can switch modes. */
     private fun barTap(x: Float) {
         when {
-            stopRect.contains(x, barHeight / 2) -> Controller.stop()
+            stopRect.contains(x, barHeight / 2) && Controller.session.state != Session.State.DISABLED -> Controller.stop()
             resumeRect.contains(x, barHeight / 2) && Controller.session.state == Session.State.SUSPENDED -> Controller.arm()
             modeBar.contains(x, barHeight / 2) -> {
                 val ids = Profiles.ids(context)
@@ -141,147 +147,50 @@ class ControlView(context: Context) : View(context) {
         rebuildIfNeeded()
         drawBar(canvas)
         val s = surface ?: return
+        val now = SystemClock.uptimeMillis()
+        val open = s.controls.filterIsInstance<RadialControl>().firstOrNull { it.open }
+        val closing = open == null && wheelClosedAt != 0L
+        val closeProgress = if (closing) ((now - wheelClosedAt).toFloat() / Ui.closeMs).coerceIn(0f, 1f) else 0f
+        if (closing && closeProgress >= 1f) clearWheel()
+        val wheel = open ?: wheelVisual?.takeIf { closing && closeProgress < 1f && Controller.session.state == Session.State.ACTIVE }
         canvas.save()
         canvas.translate(areaLeft, areaTop)
-        var openWheel: RadialControl? = null
-        for (c in s.controls.reversed()) when (c) {
-            is JoystickControl -> {
-                circle(canvas, c.originX, c.originY, c.radius, if (c.active) 70 else 35, if (c.direction != null) ACCENT else LINE)
-                circle(canvas, c.knobX, c.knobY, c.radius * 0.38f, if (c.active) 200 else 110, if (c.active) ACCENT else LINE)
-            }
-            is CameraControl -> {
-                shape(canvas, c, if (c.active) 70 else 24, if (c.active) ACCENT else LINE)
-                text(canvas, "Camera", c.rect.centerX, c.rect.centerY, small = true)
-            }
-            is ButtonControl -> {
-                shape(canvas, c, if (c.pressed) 210 else 60, if (c.pressed) ACCENT else LINE)
-                text(canvas, c.component.label ?: c.component.action.code, c.rect.centerX, c.rect.centerY)
-            }
-            is RadialControl -> {
-                shape(canvas, c, if (c.open) 210 else 60, if (c.open) ACCENT else LINE)
-                text(canvas, c.component.label ?: "Menu", c.rect.centerX, c.rect.centerY, small = true)
-                if (c.open) openWheel = c
-            }
-            is KeyboardControl -> c.cells.forEach { cell ->
-                val on = cell.code in c.pressedCodes || cell.code in c.latched
-                box(canvas, cell.rect.let { foldkbm.core.Rect(it.left + 2 * dp, it.top + 2 * dp, it.right - 2 * dp, it.bottom - 2 * dp) }, if (on) 160 else 36, if (cell.code in c.latched) ACCENT else LINE)
-                text(canvas, cell.key.label ?: shortName(cell.key.key), cell.rect.centerX, cell.rect.centerY)
-            }
-            is TrackpadControl -> { box(canvas, c.rect, if (c.dragging) 60 else 22, LINE); text(canvas, if (c.dragging) "Dragging" else "Trackpad", c.rect.centerX, c.rect.centerY) }
+        val animatingPress = art.controls(canvas, s, Controller.session.state == Session.State.ACTIVE, wheel != null, now)
+        if (animatingPress) postInvalidateOnAnimation()
+        if (wheel != null) {
+            val opening = open != null && now - wheelOpenedAt < Ui.openMs
+            val progress = if (opening) ((now - wheelOpenedAt).toFloat() / Ui.openMs).coerceIn(0f, 1f) else 1f
+            val alpha = if (closing) (255 * (1f - closeProgress)).toInt() else (255 * (.5f + .5f * progress)).toInt()
+            val layer = canvas.saveLayerAlpha(wheel.wheelX - wheel.wheelRadius - 5 * dp, wheel.wheelY - wheel.wheelRadius - 5 * dp,
+                wheel.wheelX + wheel.wheelRadius + 5 * dp, wheel.wheelY + wheel.wheelRadius + 5 * dp, alpha)
+            val scale = if (closing) 1f + .035f * closeProgress else .94f + .06f * progress
+            canvas.scale(scale, scale, wheel.wheelX, wheel.wheelY)
+            val selected = if (open != null) open.highlighted else wheelLastSector
+            val selectionProgress = ((now - wheelSelectedAt).toFloat() / Ui.selectMs).coerceIn(0f, 1f)
+            art.wheel(canvas, wheel, selected, selectionProgress)
+            canvas.restoreToCount(layer)
+            if (opening || closing || selected != null && selectionProgress < 1f) postInvalidateOnAnimation()
         }
-        openWheel?.let { drawWheel(canvas, it) } // on top of everything it covers
         canvas.restore()
     }
 
     private fun drawBar(canvas: Canvas) {
-        val st = Controller.session.state
-        val p = Controller.profile
-        val stateText = when (st) {
-            Session.State.ACTIVE -> "ACTIVE"
-            Session.State.SUSPENDED -> "PAUSED"
-            Session.State.ERROR -> "ERROR"
-            else -> st.name
-        }
-        fill.color = Color.rgb(29, 35, 34)
-        canvas.drawRect(0f, 0f, width.toFloat(), barHeight, fill)
-        val y = barHeight / 2 + 4 * dp
+        val state = Controller.session.state
+        val compact = width < 550 * dp
         stopRect = RectF(width - 70 * dp, 0f, width.toFloat(), barHeight)
         resumeRect = RectF(width - 150 * dp, 0f, width - 74 * dp, barHeight)
-        val compact = width < 550 * dp
         val profileWidth = if (compact) minOf(176 * dp, maxOf(48 * dp, width - 241 * dp)) else 176 * dp
         modeBar = RectF(width - 154 * dp - profileWidth, 0f, width - 154 * dp, barHeight)
-        val inset = 3 * dp
-        fill.color = if (st == Session.State.ACTIVE) ACCENT else Color.rgb(222, 139, 100)
-        canvas.drawCircle(13 * dp, barHeight / 2, 3 * dp, fill)
-        canvas.save()
-        canvas.clipRect(22 * dp, 0f, modeBar.left - 5 * dp, barHeight)
-        canvas.drawText(if (compact) stateText else "$stateText  ·  ${Controller.status}", 22 * dp, y, header)
-        canvas.restore()
-        fill.color = Color.rgb(42, 51, 47)
-        canvas.drawRoundRect(RectF(modeBar.left + inset, inset, modeBar.right - inset, barHeight - inset), 11 * dp, 11 * dp, fill)
-        val profileName = android.text.TextUtils.ellipsize(p?.name ?: "Profile", android.text.TextPaint(label), profileWidth - 38 * dp, android.text.TextUtils.TruncateAt.END)
-        canvas.drawText(if (profileWidth < 90 * dp) "⇄" else "$profileName  ⇄", modeBar.centerX(), y, label)
-        if (st == Session.State.SUSPENDED) {
-            fill.color = Color.rgb(55, 78, 40)
-            canvas.drawRoundRect(RectF(resumeRect.left + inset, inset, resumeRect.right - inset, barHeight - inset), 11 * dp, 11 * dp, fill)
-            canvas.drawText("Resume", resumeRect.centerX(), y, label)
-        }
-        fill.color = Color.rgb(95, 45, 44)
-        canvas.drawRoundRect(RectF(stopRect.left + inset, inset, stopRect.right - inset, barHeight - inset), 11 * dp, 11 * dp, fill)
-        canvas.drawText("Stop", stopRect.centerX(), y, label)
-    }
-
-    private fun drawWheel(canvas: Canvas, c: RadialControl) {
-        val n = c.component.sectors.size
-        val r = c.wheelRadius
-        // Drawn where the engine clamped it; selection still uses the touch-down origin (RM-03).
-        val cx = c.wheelX; val cy = c.wheelY
-        val oval = RectF(cx - r, cy - r, cx + r, cy + r)
-        fill.color = Color.rgb(32, 39, 37); canvas.drawCircle(cx, cy, r, fill)
-        c.highlighted?.let { i ->
-            val start = -90f + (i - 0.5f) * 360f / n
-            fill.color = Color.rgb(55, 110, 0)
-            canvas.drawArc(oval, start, 360f / n, true, fill)
-            stroke.color = ACCENT
-            canvas.drawArc(oval, start, 360f / n, true, stroke)
-        }
-        stroke.color = LINE
-        for (i in 0 until n) {
-            val a = (-90.0 + (i + 0.5) * 360.0 / n) * PI / 180
-            canvas.drawLine(cx + (c.component.deadzoneDp * dp * cos(a)).toFloat(), cy + (c.component.deadzoneDp * dp * sin(a)).toFloat(),
-                cx + (r * cos(a)).toFloat(), cy + (r * sin(a)).toFloat(), stroke)
-        }
-        canvas.drawCircle(cx, cy, r, stroke)
-        fill.color = Color.rgb(32, 39, 37); canvas.drawCircle(cx, cy, c.component.deadzoneDp * dp, fill)
-        canvas.drawCircle(cx, cy, c.component.deadzoneDp * dp, stroke)
-        c.component.sectors.forEachIndexed { i, sector ->
-            val a = (i * 360.0 / n - 90) * PI / 180
-            text(canvas, sector.label, cx + (r * 0.66f * cos(a)).toFloat(), cy + (r * 0.66f * sin(a)).toFloat(), small = true)
-        }
-        text(canvas, if (c.highlighted == null) "Cancel" else "", cx, cy, small = true)
-    }
-
-    /** Soft graphite controls; held controls are vivid green without sacrificing label contrast. */
-    private fun tint(alpha: Int, line: Int) =
-        if (line == ACCENT) Color.argb(minOf(alpha, 170), 68, 116, 10) else Color.argb(alpha, 53, 63, 60)
-
-    private fun circle(canvas: Canvas, x: Float, y: Float, r: Float, alpha: Int, line: Int) {
-        fill.color = tint(alpha, line); canvas.drawCircle(x, y, r, fill)
-        stroke.color = line; canvas.drawCircle(x, y, r, stroke)
-    }
-
-    private fun box(canvas: Canvas, r: foldkbm.core.Rect, alpha: Int, line: Int) {
-        val rf = RectF(r.left + 2 * dp, r.top + 2 * dp, r.right - 2 * dp, r.bottom - 2 * dp)
-        val corner = minOf(rf.height() / 2, 10 * dp)
-        fill.color = tint(alpha, line); canvas.drawRoundRect(rf, corner, corner, fill)
-        stroke.color = line; canvas.drawRoundRect(rf, corner, corner, stroke)
-    }
-
-    private fun text(canvas: Canvas, s: String, x: Float, y: Float, small: Boolean = false) {
-        label.textSize = (if (small) 11 else 13) * dp
-        canvas.drawText(s, x, y + label.textSize / 3, label)
-    }
-
-    private fun shape(canvas: Canvas, c: foldkbm.core.Control, alpha: Int, line: Int) {
-        if (c.component.shape == foldkbm.core.Shape.CIRCLE) circle(canvas, c.rect.centerX, c.rect.centerY, c.rect.inscribed - dp, alpha, line)
-        else box(canvas, c.rect, alpha, line)
-    }
-
-    private fun shortName(k: String) = SHORT[k] ?: k.removePrefix("KEYCODE_")
-
-    companion object {
-        private val LINE = Color.argb(185, 103, 121, 113)
-        private val ACCENT = Color.rgb(118, 185, 0)
-        private val SHORT = mapOf(
-            "KEYCODE_DEL" to "⌫", "KEYCODE_FORWARD_DEL" to "Del", "KEYCODE_MOVE_HOME" to "Home", "KEYCODE_MOVE_END" to "End",
-            "KEYCODE_PAGE_UP" to "PgUp", "KEYCODE_PAGE_DOWN" to "PgDn", "KEYCODE_INSERT" to "Ins", "KEYCODE_ESCAPE" to "Esc",
-            "KEYCODE_DPAD_UP" to "↑", "KEYCODE_DPAD_DOWN" to "↓", "KEYCODE_DPAD_LEFT" to "←", "KEYCODE_DPAD_RIGHT" to "→",
-            "KEYCODE_SPACE" to "", "KEYCODE_GRAVE" to "`", "KEYCODE_MINUS" to "-", "KEYCODE_EQUALS" to "=",
-            "KEYCODE_LEFT_BRACKET" to "[", "KEYCODE_RIGHT_BRACKET" to "]", "KEYCODE_BACKSLASH" to "\\", "KEYCODE_SEMICOLON" to ";",
-            "KEYCODE_APOSTROPHE" to "'", "KEYCODE_COMMA" to ",", "KEYCODE_PERIOD" to ".", "KEYCODE_SLASH" to "/",
-            "KEYCODE_SHIFT_LEFT" to "Shift", "KEYCODE_SHIFT_RIGHT" to "Shift", "KEYCODE_CTRL_LEFT" to "Ctrl", "KEYCODE_CTRL_RIGHT" to "Ctrl",
-            "KEYCODE_ALT_LEFT" to "Alt", "KEYCODE_ALT_RIGHT" to "Alt", "KEYCODE_META_LEFT" to "Super", "KEYCODE_CAPS_LOCK" to "Caps",
-            "KEYCODE_TAB" to "Tab", "KEYCODE_ENTER" to "Enter",
-        )
+        art.toolbar(canvas, width, barHeight)
+        art.statusDot(canvas, 13 * dp, barHeight / 2, when (state) {
+            Session.State.ACTIVE -> Ui.active; Session.State.ERROR -> Ui.destructive; else -> Ui.secondary
+        })
+        val status = if (compact) state.name else "${state.name}  ·  ${Controller.status}"
+        val clipped = art.ellipsize(status, modeBar.left - 30 * dp)
+        art.caption(canvas, clipped, (modeBar.left + 22 * dp) / 2, barHeight / 2, 10f, Ui.secondary, true)
+        val name = art.ellipsize(Controller.profile?.name ?: "Profile", profileWidth - if (profileWidth >= 100 * dp) 47 * dp else 15 * dp)
+        art.chip(canvas, modeBar, name, icon = if (profileWidth >= 100 * dp) foldkbm.core.Glyph.SWAP else null)
+        if (state == Session.State.SUSPENDED) art.chip(canvas, resumeRect, "Resume")
+        art.chip(canvas, stopRect, "Stop", destructive = state != Session.State.DISABLED, disabled = state == Session.State.DISABLED)
     }
 }
