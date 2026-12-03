@@ -28,6 +28,7 @@ There is no generic command, file or shell endpoint. Every shell command it runs
 
 ## Known limits
 
+- **Mouse clicks and scrolls follow the cursor, not keyboard focus.** The focus check covers key presses. With an uncaptured cursor (desktop trackpad), a click lands on whatever window is under the cursor, which can be the split divider or system bars. Android gives the shell no supported way to read the cursor position, so this is not enforced. In gaming mode the target holds pointer capture, so clicks go to it.
 - Focus checks race with focus changes: a key pressed in the same few milliseconds as a focus change can reach the newly focused window before the next check. The window is at most one check interval (100 ms cached for presses).
 - Window and focus state is read by parsing `dumpsys` / `am` text. Output changes across Android versions would show up as a refusal to start or arm, not as injection into the wrong window.
 - Shizuku itself, once authorised, lets this app run code as the shell user. Only authorise builds you trust.
