@@ -11,8 +11,8 @@ android {
         applicationId = "foldkbm.app"
         minSdk = 34
         targetSdk = 36
-        versionCode = 2
-        versionName = "0.2"
+        versionCode = 3
+        versionName = "0.3"
     }
     buildFeatures { aidl = true; buildConfig = true }
     // Dogfood builds are signed with one local key (keystore.properties, never committed) so each new APK
