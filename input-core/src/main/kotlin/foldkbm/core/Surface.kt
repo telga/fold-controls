@@ -1,4 +1,4 @@
-package fold.core
+package foldkbm.core
 
 /**
  * The pointer router for one profile laid out on one surface. Every touch goes in here and ordered

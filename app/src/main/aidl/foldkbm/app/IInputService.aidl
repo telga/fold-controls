@@ -1,6 +1,6 @@
-package fold.controls;
+package foldkbm.app;
 
-import fold.controls.IStatusListener;
+import foldkbm.app.IStatusListener;
 
 /**
  * Runs as the shell user inside Shizuku. Every method is a fixed, narrow operation: there is no
@@ -16,7 +16,7 @@ interface IInputService {
     String focusedPackage() = 4;
     /** Starts accepting commands for this epoch once the target holds input focus. */
     int arm(long epoch, String targetPackage, IStatusListener listener) = 5;
-    /** Flat [kind, a, b] command triples, see fold.core.Wire. */
+    /** Flat [kind, a, b] command triples, see foldkbm.core.Wire. */
     int submit(long epoch, in int[] commands) = 6;
     void releaseAll() = 7;
     void disarm() = 8;

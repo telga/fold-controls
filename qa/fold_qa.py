@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
 """
-Fold Controls emulator QA driver (spec section 10).
+foldkbm emulator QA driver (spec section 10).
 
 Drives the emulator through its gRPC console: touches enter at the emulator's virtual touchscreen,
 exactly where the emulator window's own mouse input enters, and never through `adb shell input`. This
 also gives real simultaneous multi-finger gestures, which host-mouse automation cannot (spec 10.4), and it
 never touches the owner's desktop: no ydotool, no host pointer. Delivery is asserted from the diagnostic
-receiver's FoldDiag JSON log, never from screenshots alone.
+receiver's FoldKbmDiag JSON log, never from screenshots alone.
 
 Usage: qa/.venv/bin/python qa/fold_qa.py [--serial emulator-5554] [--grpc 8554] [--only T02,T05]
 """
@@ -21,8 +21,8 @@ import emulator_controller_pb2_grpc as pbg
 
 ROOT = Path(__file__).resolve().parent.parent
 EVIDENCE = ROOT / "evidence"
-RECEIVER = "fold.diag/.ReceiverActivity"
-TILE = "fold.controls/.FoldTileService"
+RECEIVER = "foldkbm.diag/.ReceiverActivity"
+TILE = "foldkbm.app/.KbmTileService"
 KEY = {"W": "KEYCODE_W", "A": "KEYCODE_A", "S": "KEYCODE_S", "D": "KEYCODE_D"}
 
 
@@ -88,11 +88,11 @@ class Device:
         self.adb("logcat", "-c")
 
     def receiver_events(self):
-        out = self.adb("logcat", "-d", "-s", "FoldDiag:I", "-v", "raw")
+        out = self.adb("logcat", "-d", "-s", "FoldKbmDiag:I", "-v", "raw")
         return [json.loads(l) for l in out.splitlines() if l.startswith("{")]
 
     def fold_log(self):
-        return self.adb("logcat", "-d", "-s", "FoldControls:*", "-v", "brief")
+        return self.adb("logcat", "-d", "-s", "FoldKbm:*", "-v", "brief")
 
     def focus(self):
         m = re.search(r"mCurrentFocus=Window\{\S+ u\d+ ([\w.]+)", self.sh("dumpsys window displays"))
@@ -134,17 +134,17 @@ class Fixture:
             if attempt == 2:
                 d.sh("cmd statusbar collapse"); time.sleep(.5); d.sh("cmd statusbar expand-settings"); time.sleep(2)
             for text, *b in d.ui_nodes():
-                if text.startswith("Fold Controls") or text in ("GW2 Casual", "Desktop", "Needs Shizuku", "Paused", "Starting…", "Error: tap to retry"):
+                if text.startswith("foldkbm") or text in ("GW2 Casual", "Desktop", "Needs Shizuku", "Paused", "Starting…", "Error: tap to retry"):
                     x1, y1, x2, y2 = map(int, b)
                     d.sh(f"input tap {(x1 + x2) // 2} {(y1 + y2) // 2}")
                     return True
             w, h = d.size()
             d.sh(f"input swipe {int(w * .8)} {int(h * .3)} {int(w * .2)} {int(h * .3)} 250"); time.sleep(1)
-        raise RuntimeError("Fold Controls tile not found in Quick Settings")
+        raise RuntimeError("foldkbm tile not found in Quick Settings")
 
     def start(self, profile="gw2-casual", target=RECEIVER):
         d = self.d
-        d.sh("am force-stop fold.controls")
+        d.sh("am force-stop foldkbm.app")
         d.sh(f"cmd statusbar add-tile {TILE}")
         d.sh(f"am start -W -n {target}"); time.sleep(1)
         self.select_profile(profile)
@@ -172,7 +172,7 @@ class Fixture:
         if "Controlling" not in log and "Paused" in log:
             # Focus did not reach the target after the split. The app asks the user to tap the game and
             # press Resume; QA does the same through the touchscreen.
-            t = d.task("fold.diag")
+            t = d.task("foldkbm.diag")
             if t:
                 x1, y1, x2, y2 = t["bounds"]
                 self.d.touch({9: ((x1 + x2) / 2, (y1 + y2) / 2)}); time.sleep(.05); self.d.touch({9: None}); time.sleep(.5)
@@ -185,7 +185,7 @@ class Fixture:
 
     def select_profile(self, profile):
         d = self.d
-        d.sh("am start -W -n fold.controls/.SettingsActivity"); time.sleep(1)
+        d.sh("am start -W -n foldkbm.app/.SettingsActivity"); time.sleep(1)
         name = {"gw2-casual": "GW2 Casual", "desktop": "Desktop"}[profile]
         for text, *b in d.ui_nodes():
             if text == name:
@@ -193,17 +193,17 @@ class Fixture:
 
     def _surface_task(self):
         out = self.d.sh("am stack list")
-        return "fold.controls/fold.controls.ControlActivity" in out and "visible=true" in next(
+        return "foldkbm.app/foldkbm.app.ControlActivity" in out and "visible=true" in next(
             (l for l in out.splitlines() if "ControlActivity" in l and "taskId=" in l), "")
 
     def control_rect(self):
-        t = self.d.task("fold.controls")
+        t = self.d.task("foldkbm.app")
         if not t:
             raise RuntimeError("control surface not visible")
         return t["bounds"]
 
     def stop(self):
-        self.d.sh("am force-stop fold.controls")
+        self.d.sh("am force-stop foldkbm.app")
 
 
 class Layout:
@@ -404,7 +404,7 @@ def t13_shizuku_death(d, L, run):
     mx, my = L.center("move"); r = L.radius("move")
     d.clear_log()
     d.touch({1: (mx, my)}); d.touch({1: (mx, my - r)}); time.sleep(.3)
-    pid = d.sh("pidof fold.controls:input").strip()
+    pid = d.sh("pidof foldkbm.app:input").strip()
     d.sh(f"kill -9 {pid}") if pid else None
     time.sleep(1.5)
     d.touch({1: None})
@@ -419,7 +419,7 @@ def t14_client_death(d, fx, run, L):
     mx, my = L.center("move"); r = L.radius("move")
     d.clear_log()
     d.touch({1: (mx, my)}); d.touch({1: (mx, my - r)}); time.sleep(.3)
-    pid = d.sh("pidof fold.controls").strip()
+    pid = d.sh("pidof foldkbm.app").strip()
     d.sh(f"kill -9 {pid}") if pid else None
     time.sleep(1.5)
     d.touch({1: None})
@@ -468,8 +468,8 @@ def t01_disable(d, fx, run):
     d.clear_log()
     fx.tile_tap(); time.sleep(3)
     log = d.fold_log(); tasks = d.tasks()
-    controls_gone = not any(t["pkg"] == "fold.controls" and t["visible"] for t in tasks)
-    target = next((t for t in tasks if t["pkg"] == "fold.diag"), None)
+    controls_gone = not any(t["pkg"] == "foldkbm.app" and t["visible"] for t in tasks)
+    target = next((t for t in tasks if t["pkg"] == "foldkbm.diag"), None)
     w, h = d.size()
     full = target and target["bounds"] == [0, 0, w, h]
     run.check("T01", "tile disable: controls removed, target restored fullscreen", "state=DISABLED" in log and controls_gone and bool(full),
@@ -498,7 +498,7 @@ def park_cursor(d, L):
     """An uncaptured cursor goes to whatever window it is over. Steer it to the middle of the target using
     the receiver's own reported position, with small trackpad strokes so it never runs into an edge zone."""
     px, py = L.center("pad")
-    tx1, ty1, tx2, ty2 = d.task("fold.diag")["bounds"]
+    tx1, ty1, tx2, ty2 = d.task("foldkbm.diag")["bounds"]
     goal = ((tx1 + tx2) / 2, (ty1 + ty2) / 2)
     pos = None
     for _ in range(8):
@@ -575,7 +575,7 @@ def main():
     a = ap.parse_args()
     latency = "not recorded"
     EVIDENCE.mkdir(exist_ok=True)
-    lock = open(f"/tmp/fold-qa-{a.serial}.lock", "w")
+    lock = open(f"/tmp/foldkbm-qa-{a.serial}.lock", "w")
     fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)  # one interactive worker per emulator
     d = Device(a.serial, a.grpc)
     fx = Fixture(d)
@@ -588,9 +588,9 @@ def main():
     try:
         rect = fx.start("gw2-casual")
         L = Layout(d, rect, "gw2-casual")
-        tgt = d.task("fold.diag")
+        tgt = d.task("foldkbm.diag")
         run.check("F-04", "target upper, controls lower, target keeps focus",
-                  tgt["bounds"][3] <= rect[1] and d.focus() == "fold.diag", f"target={tgt['bounds']} control={rect} focus={d.focus()}")
+                  tgt["bounds"][3] <= rect[1] and d.focus() == "foldkbm.diag", f"target={tgt['bounds']} control={rect} focus={d.focus()}")
         d.screenshot("gaming-active")
         log = d.fold_log()
         run.check("F-01", "Shizuku UserService connects as shell and arms", "state=ACTIVE" in log, log[-300:])

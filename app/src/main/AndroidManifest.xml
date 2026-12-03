@@ -7,7 +7,7 @@
         </intent>
     </queries>
     <application
-        android:label="Fold Controls"
+        android:label="foldkbm"
         android:icon="@drawable/ic_tile"
         android:theme="@android:style/Theme.DeviceDefault.NoActionBar">
         <activity android:name=".SettingsActivity" android:exported="true">
@@ -24,13 +24,13 @@
             android:exported="false"
             android:excludeFromRecents="true"
             android:launchMode="singleTask"
-            android:taskAffinity="fold.controls.surface"
+            android:taskAffinity="foldkbm.surface"
             android:resizeableActivity="true"
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|navigation|density" />
         <service
-            android:name=".FoldTileService"
+            android:name=".KbmTileService"
             android:exported="true"
-            android:label="Fold Controls"
+            android:label="foldkbm"
             android:icon="@drawable/ic_tile"
             android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
             <intent-filter>

@@ -1,10 +1,10 @@
-package fold.controls
+package foldkbm.app
 
 import android.os.IBinder
 import android.os.SystemClock
-import fold.core.InputCommand
-import fold.core.Keys
-import fold.core.Wire
+import foldkbm.core.InputCommand
+import foldkbm.core.Keys
+import foldkbm.core.Wire
 import java.io.BufferedWriter
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
@@ -141,7 +141,7 @@ class InputService : IInputService.Stub() {
         const val BLOCKED = 2
         const val FOCUS_LOST = 3
         const val DEVICE = 4
-        const val DEVICE_NAME = "Fold Controls Virtual Input"
+        const val DEVICE_NAME = "foldkbm Virtual Input"
         private const val FOCUS_CACHE_MS = 100L
         private const val ARM_FOCUS_TRIES = 20
         private val allowedKeys = Keys.byName.values.toSet()

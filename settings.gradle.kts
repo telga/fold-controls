@@ -4,5 +4,5 @@ pluginManagement {
 dependencyResolutionManagement {
     repositories { google(); mavenCentral() }
 }
-rootProject.name = "fold-controls"
+rootProject.name = "foldkbm"
 include(":input-core", ":app", ":diagnostic-receiver")

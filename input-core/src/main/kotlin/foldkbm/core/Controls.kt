@@ -1,4 +1,4 @@
-package fold.core
+package foldkbm.core
 
 import kotlin.math.abs
 import kotlin.math.atan2

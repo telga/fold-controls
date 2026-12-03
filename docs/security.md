@@ -1,6 +1,6 @@
 # Security model
 
-Fold Controls injects keyboard and mouse input as the shell user (through Shizuku). That is a real privilege, so the design keeps it narrow.
+foldkbm injects keyboard and mouse input as the shell user (through Shizuku). That is a real privilege, so the design keeps it narrow.
 
 ## What the privileged side can do
 
@@ -8,7 +8,7 @@ The Shizuku UserService (`app/src/main/java/fold/controls/InputService.kt`) expo
 
 | Call | Does |
 |---|---|
-| `findTarget` | Reads `am stack list`; returns the top task not owned by Fold Controls, SystemUI or the launcher. |
+| `findTarget` | Reads `am stack list`; returns the top task not owned by foldkbm, SystemUI or the launcher. |
 | `split` / `unsplit` | Moves that task into Android's native split-screen and back. |
 | `focusedPackage` | Reads the focused window from `dumpsys window displays`. |
 | `arm` / `disarm` | Starts or stops accepting input for one session epoch and one target package. |

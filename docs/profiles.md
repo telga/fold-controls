@@ -1,6 +1,6 @@
 # Profile schema (version 1)
 
-A profile is one JSON file. It is parsed and fully validated by `fold.core.Profiles.parse`; anything that fails is rejected with a message and never replaces a working profile.
+A profile is one JSON file. It is parsed and fully validated by `foldkbm.core.Profiles.parse`; anything that fails is rejected with a message and never replaces a working profile.
 
 ```json
 {
@@ -44,7 +44,7 @@ Every component has `id`, `type`, `bounds` and optional `z`.
 { "type": "mouse", "code": "MOUSE_LEFT" }
 ```
 
-Only names in the allowlist (`fold.core.Keys.byName`) are accepted: letters, digits, F1 to F12, punctuation, navigation, modifiers, `MOUSE_LEFT`, `MOUSE_RIGHT`, `MOUSE_MIDDLE`. There are no macros, sequences, timers, scripts or shell commands, and the format has no way to express them.
+Only names in the allowlist (`foldkbm.core.Keys.byName`) are accepted: letters, digits, F1 to F12, punctuation, navigation, modifiers, `MOUSE_LEFT`, `MOUSE_RIGHT`, `MOUSE_MIDDLE`. There are no macros, sequences, timers, scripts or shell commands, and the format has no way to express them.
 
 ## GW2 bindings
 

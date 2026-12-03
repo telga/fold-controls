@@ -1,4 +1,4 @@
-package fold.controls
+package foldkbm.app
 
 import android.app.Activity
 import android.os.Bundle
@@ -24,7 +24,7 @@ class ControlActivity : Activity() {
             systemBarsBehavior = WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
         }
         current = this
-        if (Controller.session.state == fold.core.Session.State.DISABLED) { finishAndRemoveTask(); return }
+        if (Controller.session.state == foldkbm.core.Session.State.DISABLED) { finishAndRemoveTask(); return }
         Controller.attach(taskId)
     }
 
@@ -44,7 +44,7 @@ class ControlActivity : Activity() {
         super.onDestroy()
         if (current !== this) return // an old instance finishing after a new session started
         current = null
-        if (!isChangingConfigurations && Controller.session.state != fold.core.Session.State.DISABLED) Controller.stop()
+        if (!isChangingConfigurations && Controller.session.state != foldkbm.core.Session.State.DISABLED) Controller.stop()
     }
 
     fun cancelGestures() = surface.cancelGestures()

@@ -1,4 +1,4 @@
-package fold.core
+package foldkbm.core
 
 /**
  * Session lifecycle (spec section 6). The epoch changes on every transition except into ACTIVE, so work

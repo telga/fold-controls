@@ -1,4 +1,4 @@
-package fold.controls
+package foldkbm.app
 
 import android.content.Context
 import android.graphics.Canvas
@@ -9,16 +9,16 @@ import android.os.SystemClock
 import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
 import android.view.View
-import fold.core.ButtonControl
-import fold.core.CameraControl
-import fold.core.InputCommand
-import fold.core.JoystickControl
-import fold.core.KeyboardControl
-import fold.core.Profile
-import fold.core.RadialControl
-import fold.core.Session
-import fold.core.Surface
-import fold.core.TrackpadControl
+import foldkbm.core.ButtonControl
+import foldkbm.core.CameraControl
+import foldkbm.core.InputCommand
+import foldkbm.core.JoystickControl
+import foldkbm.core.KeyboardControl
+import foldkbm.core.Profile
+import foldkbm.core.RadialControl
+import foldkbm.core.Session
+import foldkbm.core.Surface
+import foldkbm.core.TrackpadControl
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.sin
@@ -133,7 +133,7 @@ class ControlView(context: Context) : View(context) {
             }
             is KeyboardControl -> c.cells.forEach { cell ->
                 val on = cell.code in c.pressedCodes || cell.code in c.latched
-                box(canvas, cell.rect.let { fold.core.Rect(it.left + 2 * dp, it.top + 2 * dp, it.right - 2 * dp, it.bottom - 2 * dp) }, if (on) 160 else 36, if (cell.code in c.latched) ACCENT else LINE)
+                box(canvas, cell.rect.let { foldkbm.core.Rect(it.left + 2 * dp, it.top + 2 * dp, it.right - 2 * dp, it.bottom - 2 * dp) }, if (on) 160 else 36, if (cell.code in c.latched) ACCENT else LINE)
                 text(canvas, cell.key.label ?: shortName(cell.key.key), cell.rect.centerX, cell.rect.centerY)
             }
             is TrackpadControl -> { box(canvas, c.rect, if (c.dragging) 60 else 22, LINE); text(canvas, if (c.dragging) "Dragging" else "Trackpad", c.rect.centerX, c.rect.centerY) }
@@ -183,7 +183,7 @@ class ControlView(context: Context) : View(context) {
         stroke.color = line; canvas.drawCircle(x, y, r, stroke)
     }
 
-    private fun box(canvas: Canvas, r: fold.core.Rect, alpha: Int, line: Int) {
+    private fun box(canvas: Canvas, r: foldkbm.core.Rect, alpha: Int, line: Int) {
         val rf = RectF(r.left + 2 * dp, r.top + 2 * dp, r.right - 2 * dp, r.bottom - 2 * dp)
         fill.color = Color.argb(alpha + 40, 40, 42, 54); canvas.drawRoundRect(rf, 10 * dp, 10 * dp, fill)
         stroke.color = line; canvas.drawRoundRect(rf, 10 * dp, 10 * dp, stroke)

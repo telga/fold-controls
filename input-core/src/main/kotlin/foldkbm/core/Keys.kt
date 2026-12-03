@@ -1,4 +1,4 @@
-package fold.core
+package foldkbm.core
 
 /**
  * The only names a profile may bind (the action allowlist). Values are Linux evdev codes, which is what

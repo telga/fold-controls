@@ -1,4 +1,4 @@
-package fold.controls
+package foldkbm.app
 
 import android.content.ComponentName
 import android.content.Context
@@ -10,10 +10,10 @@ import android.os.IBinder
 import android.os.Looper
 import android.os.SystemClock
 import android.util.Log
-import fold.core.InputCommand
-import fold.core.Profile
-import fold.core.Session
-import fold.core.Wire
+import foldkbm.core.InputCommand
+import foldkbm.core.Profile
+import foldkbm.core.Session
+import foldkbm.core.Wire
 import rikka.shizuku.Shizuku
 import java.util.concurrent.Executors
 
@@ -23,7 +23,7 @@ import java.util.concurrent.Executors
  * All state changes run on the main thread; Binder calls run on one worker thread so their order is kept.
  */
 object Controller {
-    private const val TAG = "FoldControls"
+    private const val TAG = "FoldKbm"
     private val main = Handler(Looper.getMainLooper())
     private val worker = Executors.newSingleThreadExecutor { Thread(it, "fold-input").apply { priority = Thread.MAX_PRIORITY } }
 

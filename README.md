@@ -1,4 +1,4 @@
-# Fold Controls (working title)
+# foldkbm
 
 A fold-aware Android control surface. The app you want to control (a game in GeForce NOW, a Linux desktop, any Android app) runs in the upper half of an unfolded phone; the lower half becomes touch controls that send real keyboard and mouse events to it.
 
@@ -33,10 +33,12 @@ ControlView (touch, by pointer id)
 
 ## Use
 
+Phone install and dogfood guide: [docs/INSTALL.md](docs/INSTALL.md).
+
 1. Install Shizuku and start it.
-2. Open Fold Controls, tap **Allow Shizuku access**, then **Add tile to Quick Settings**.
+2. Open foldkbm, tap **Allow Shizuku access**, then **Add tile to Quick Settings**.
 3. Pick a profile.
-4. Open your game, pull down Quick Settings, tap **Fold Controls**. The game moves to the top and the controls appear below.
+4. Open your game, pull down Quick Settings, tap **foldkbm**. The game moves to the top and the controls appear below.
 5. Tap the tile again (or **Stop** in the control bar) to finish.
 
 The control bar at the top of the lower half shows the state (ACTIVE / PAUSED), switches profile, resumes after a pause, and stops.

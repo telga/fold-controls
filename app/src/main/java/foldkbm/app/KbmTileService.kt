@@ -1,14 +1,14 @@
-package fold.controls
+package foldkbm.app
 
 import android.app.PendingIntent
 import android.content.Intent
 import android.graphics.drawable.Icon
 import android.service.quicksettings.Tile
 import android.service.quicksettings.TileService
-import fold.core.Session
+import foldkbm.core.Session
 
 /** QS-01..03: the tile only toggles the Controller and mirrors its real state; it needs no Shizuku itself. */
-class FoldTileService : TileService() {
+class KbmTileService : TileService() {
     private val refresh: () -> Unit = { render() }
 
     override fun onStartListening() { Controller.init(this); Controller.observe(refresh); render() }
@@ -16,7 +16,7 @@ class FoldTileService : TileService() {
 
     override fun onClick() {
         Controller.init(this)
-        android.util.Log.i("FoldControls", "tile click in state ${Controller.session.state}")
+        android.util.Log.i("FoldKbm", "tile click in state ${Controller.session.state}")
         when (Controller.session.state) {
             Session.State.DISABLED, Session.State.ERROR -> {
                 if (!Controller.start()) {
@@ -45,7 +45,7 @@ class FoldTileService : TileService() {
             !Controller.shizukuReady -> Tile.STATE_UNAVAILABLE
             else -> Tile.STATE_INACTIVE
         }
-        tile.label = "Fold Controls"
+        tile.label = "foldkbm"
         tile.subtitle = when (st) {
             Session.State.ACTIVE -> profile
             Session.State.STARTING -> "Starting…"

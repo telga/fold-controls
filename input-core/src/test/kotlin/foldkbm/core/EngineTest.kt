@@ -1,8 +1,8 @@
-package fold.core
+package foldkbm.core
 
-import fold.core.InputCommand.Move
-import fold.core.InputCommand.Press
-import fold.core.InputCommand.Release
+import foldkbm.core.InputCommand.Move
+import foldkbm.core.InputCommand.Press
+import foldkbm.core.InputCommand.Release
 import kotlin.math.cos
 import kotlin.math.sin
 import kotlin.random.Random

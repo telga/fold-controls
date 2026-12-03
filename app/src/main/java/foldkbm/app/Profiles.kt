@@ -1,10 +1,10 @@
-package fold.controls
+package foldkbm.app
 
 import android.content.Context
 import android.content.Intent
-import fold.core.Profile
-import fold.core.ProfileError
-import fold.core.Profiles as Core
+import foldkbm.core.Profile
+import foldkbm.core.ProfileError
+import foldkbm.core.Profiles as Core
 import java.io.File
 
 /**

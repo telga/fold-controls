@@ -1,4 +1,4 @@
-package fold.diag
+package foldkbm.diag
 
 import android.app.Activity
 import android.content.Context
@@ -16,7 +16,7 @@ import org.json.JSONObject
 
 /**
  * Test-only input observer (spec 10.4). Every key and mouse event is logged as one JSON line under the
- * FoldDiag logcat tag, which is the machine-readable export the host QA tool asserts on. Only run it with
+ * FoldKbmDiag logcat tag, which is the machine-readable export the host QA tool asserts on. Only run it with
  * synthetic test input; it is deliberately not part of the controller app.
  */
 class ReceiverActivity : Activity() {
@@ -56,7 +56,7 @@ class ReceiverActivity : Activity() {
         view.invalidate()
     }
 
-    companion object { const val TAG = "FoldDiag" }
+    companion object { const val TAG = "FoldKbmDiag" }
 }
 
 class ReceiverView(private val activity: ReceiverActivity) : View(activity) {

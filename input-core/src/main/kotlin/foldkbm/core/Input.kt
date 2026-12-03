@@ -1,4 +1,4 @@
-package fold.core
+package foldkbm.core
 
 sealed interface InputCommand {
     data class Press(val code: Int) : InputCommand

@@ -3,10 +3,10 @@ plugins {
     kotlin("android")
 }
 android {
-    namespace = "fold.diag"
+    namespace = "foldkbm.diag"
     compileSdk = 36
     defaultConfig {
-        applicationId = "fold.diag"
+        applicationId = "foldkbm.diag"
         minSdk = 34
         targetSdk = 36
         versionCode = 1

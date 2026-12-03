@@ -59,7 +59,7 @@ Latency is touch receipt to backend acknowledgement. It does not include deliver
 
 1. Install Shizuku on the Pixel and start it through Wireless debugging.
 2. `adb install -r app/build/outputs/apk/debug/app-debug.apk` (needs your OK: it installs on your phone).
-3. Open Fold Controls, allow Shizuku, add the tile, pick GW2 Casual.
+3. Open foldkbm, allow Shizuku, add the tile, pick GW2 Casual.
 4. Unfold, rotate to landscape, open GeForce NOW and start GW2. Enable Action Camera.
 5. Tap the tile. Check: run (W + diagonals), look around (camera zone), use skills while moving, open Map from the wheel, stop the tile and confirm nothing stays held.
 6. Note anything odd using the dogfood template in the spec (section 13).
