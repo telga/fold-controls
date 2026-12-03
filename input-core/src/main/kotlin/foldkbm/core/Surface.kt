@@ -13,7 +13,7 @@ class Surface(val profile: Profile, width: Float, height: Float, density: Float)
             is Component.Joystick -> JoystickControl(c, rect, density)
             is Component.CameraZone -> CameraControl(c, rect, density)
             is Component.Button -> ButtonControl(c, rect, density)
-            is Component.RadialMenu -> RadialControl(c, rect, density)
+            is Component.RadialMenu -> RadialControl(c, rect, density, Rect(0f, 0f, width, height))
             is Component.Keyboard -> KeyboardControl(c, rect, density)
             is Component.Trackpad -> TrackpadControl(c, rect, density)
         }
@@ -25,7 +25,9 @@ class Surface(val profile: Profile, width: Float, height: Float, density: Float)
 
     fun down(pointer: Int, x: Float, y: Float, t: Long): List<InputCommand> = emit { out ->
         if (pointer in owners) return@emit
-        val target = controls.firstOrNull { it.rect.contains(x, y) } ?: return@emit
+        // RM-04: a finger landing on an open wheel must not press the control hidden under it.
+        if (controls.any { it is RadialControl && it.covers(x, y) }) return@emit
+        val target = controls.firstOrNull { it.hits(x, y) } ?: return@emit
         if (!target.accepts(pointer)) return@emit
         owners[pointer] = target
         target.down(pointer, x, y, t, keys, out)

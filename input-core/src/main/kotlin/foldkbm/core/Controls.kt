@@ -12,6 +12,7 @@ data class Rect(val left: Float, val top: Float, val right: Float, val bottom: F
     val height get() = bottom - top
     val centerX get() = (left + right) / 2
     val centerY get() = (top + bottom) / 2
+    val inscribed get() = minOf(width, height) / 2
     fun contains(x: Float, y: Float) = x >= left && x < right && y >= top && y < bottom
 }
 
@@ -21,6 +22,9 @@ data class Rect(val left: Float, val top: Float, val right: Float, val bottom: F
  */
 sealed class Control(val rect: Rect, protected val density: Float) {
     abstract val component: Component
+    /** Hit test by shape; a touch in the corner of a round button's bounds misses it. */
+    fun hits(x: Float, y: Float) =
+        if (component.shape == Shape.CIRCLE) hypot(x - rect.centerX, y - rect.centerY) <= rect.inscribed else rect.contains(x, y)
     abstract fun accepts(pointer: Int): Boolean
     abstract fun down(pointer: Int, x: Float, y: Float, t: Long, keys: HeldInputs, out: MutableList<InputCommand>)
     abstract fun move(pointer: Int, x: Float, y: Float, keys: HeldInputs, out: MutableList<InputCommand>)
@@ -49,7 +53,8 @@ class JoystickControl(override val component: Component.Joystick, rect: Rect, de
     var knobY = originY; private set
     /** 0..7 counter-clockwise from east, null when neutral. */
     var direction: Int? = null; private set
-    val radius get() = minOf(rect.width, rect.height) / 2
+    val radius get() = component.radiusDp?.let { it * density } ?: rect.inscribed
+    val active get() = owner != null
 
     override fun accepts(pointer: Int) = owner == null
 
@@ -159,8 +164,12 @@ class ButtonControl(override val component: Component.Button, rect: Rect, densit
     }
 }
 
-/** Hold to open, swipe to highlight, release to commit exactly one action. Cancel or centre commits nothing. */
-class RadialControl(override val component: Component.RadialMenu, rect: Rect, density: Float) : Control(rect, density) {
+/**
+ * Hold to open, swipe or flick to highlight, release to commit exactly one action. Release in the centre
+ * deadzone or cancel commits nothing. Selection is by direction from the touch-down point (RM-03), so a short
+ * flick works; the drawn wheel is clamped into [area] without moving that logical origin.
+ */
+class RadialControl(override val component: Component.RadialMenu, rect: Rect, density: Float, private val area: Rect) : Control(rect, density) {
     private var owner: Int? = null
     var originX = 0f; private set
     var originY = 0f; private set
@@ -175,6 +184,15 @@ class RadialControl(override val component: Component.RadialMenu, rect: Rect, de
     override fun move(pointer: Int, x: Float, y: Float, keys: HeldInputs, out: MutableList<InputCommand>) {
         highlighted = sectorAt(x - originX, y - originY)
     }
+
+    val wheelRadius get() = component.wheelRadiusDp * density
+    val wheelX get() = clampCentre(originX, area.left, area.right)
+    val wheelY get() = clampCentre(originY, area.top, area.bottom)
+    private fun clampCentre(v: Float, lo: Float, hi: Float) =
+        if (hi - lo < 2 * wheelRadius) (lo + hi) / 2 else v.coerceIn(lo + wheelRadius, hi - wheelRadius)
+
+    /** While open, the drawn wheel covers whatever is under it. */
+    fun covers(x: Float, y: Float) = open && hypot(x - wheelX, y - wheelY) <= wheelRadius
 
     /** Sector 0 is centred straight up; sectors run clockwise. */
     fun sectorAt(dx: Float, dy: Float): Int? {

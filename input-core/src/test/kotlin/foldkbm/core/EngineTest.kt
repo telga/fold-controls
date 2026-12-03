@@ -60,8 +60,9 @@ class EngineTest {
         repeat(10) { i -> s.move(2, r.centerX + (i + 1) * 0.3f, r.centerY).forEach { if (it is Move) dx += it.dx } }
         assertEquals(6, dx) // 3dp * 2 counts/dp, fractions retained
         assertEquals(emptyList(), s.up(2, 100))
-        assertEquals(emptyList(), s.down(3, r.left + 5, r.top + 5, 200)) // reposition: no jump
-        assertEquals(listOf(Move(20, -10)), s.move(3, r.left + 15, r.top))
+        val (rx, ry) = r.centerX - r.inscribed / 2 to r.centerY // reposition elsewhere in the circle: no jump
+        assertEquals(emptyList(), s.down(3, rx, ry, 200))
+        assertEquals(listOf(Move(20, -10)), s.move(3, rx + 10, ry - 5))
     }
 
     @Test fun movementCameraAndSkillConcurrently() { // T05
@@ -104,12 +105,65 @@ class EngineTest {
         assertEquals(emptyList(), s.cancelAll(10))
     }
 
-    @Test fun sharedKeyHeldUntilLastOwnerReleases() { // T09
-        val s = gw2(); val a = s.rect("map"); val w = s.rect("wheel")
-        assertEquals(listOf(Press(50)), s.down(1, a.centerX, a.centerY, 0))
-        s.down(2, w.centerX, w.centerY, 0); s.move(2, w.centerX, w.centerY - 100)
-        assertEquals(emptyList(), s.up(2, 10)) // wheel commit of an already-held M emits nothing
-        assertEquals(listOf(Release(50)), s.up(1, 20))
+    @Test fun sharedKeyHeldUntilLastOwnerReleases() { // T09: the Esc pill and the wheel's Escape sector
+        val s = gw2(); val a = s.rect("escape"); val w = s.rect("wheel")
+        val esc = Keys.code("KEYCODE_ESCAPE")
+        assertEquals(listOf(Press(esc)), s.down(1, a.centerX, a.centerY, 0))
+        s.down(2, w.centerX, w.centerY, 0); s.move(2, w.centerX, w.centerY + 100) // sector 4 of 8 is straight down
+        assertEquals(emptyList(), s.up(2, 10)) // wheel commit of an already-held Esc emits nothing
+        assertEquals(listOf(Release(esc)), s.up(1, 20))
+    }
+
+    @Test fun roundControlsHitByShape() {
+        val s = gw2(); val r = s.rect("skill1")
+        assertEquals(emptyList(), s.down(1, r.left + 1, r.top + 1, 0)) // bounding-box corner: outside the circle
+        assertEquals(listOf(Press(2)), s.down(2, r.centerX, r.centerY, 0))
+    }
+
+    @Test fun joystickThrowUsesConfiguredRadius() {
+        val s = gw2(); val r = s.rect("move")
+        val stick = s.controls.first { it.component.id == "move" } as JoystickControl
+        assertEquals(95f, stick.radius) // radiusDp 95 at density 1, not the bounds
+        s.down(1, r.centerX, r.centerY, 0)
+        assertEquals(emptyList(), s.move(1, r.centerX, r.centerY - 95 * 0.17f)) // inside the 0.18 deadzone
+        assertEquals(listOf(Press(W_KEY)), s.move(1, r.centerX, r.centerY - 95 * 0.2f))
+        s.up(1, 1)
+    }
+
+    @Test fun wheelSectorBoundariesAndShortFlick() {
+        val s = gw2(); val w = s.rect("wheel")
+        val radial = s.controls.first { it is RadialControl } as RadialControl
+        val n = radial.component.sectors.size; val half = 180.0 / n
+        fun at(deg: Double, d: Float) = radial.sectorAt((d * kotlin.math.sin(Math.toRadians(deg))).toFloat(), (-d * kotlin.math.cos(Math.toRadians(deg))).toFloat())
+        assertEquals(0, at(half - 1, 100f)); assertEquals(1, at(half + 1, 100f))
+        assertEquals(0, at(360 - half + 1, 100f)); assertEquals(n - 1, at(360 - half - 1, 100f))
+        assertEquals(null, at(45.0, 23f)) // inside the 24dp deadzone
+        // A 30dp flick selects as well as a drag all the way to the drawn label.
+        s.down(1, w.centerX, w.centerY, 0); s.move(1, w.centerX + 30, w.centerY)
+        assertEquals(2, radial.highlighted)
+        val code = radial.component.sectors[2].action.keyCode
+        assertEquals(listOf(Press(code), Release(code)), s.up(1, 5))
+    }
+
+    @Test fun openWheelBlocksControlsUnderIt() { // RM-04, at the Fold's real surface size
+        val s = Surface(Profiles.builtIn("gw2-casual"), 811f, 343f, 1f)
+        val radial = s.controls.first { it is RadialControl } as RadialControl
+        s.down(1, radial.rect.centerX, radial.rect.centerY, 0)
+        val under = s.controls.filterIsInstance<ButtonControl>().first { radial.covers(it.rect.centerX, it.rect.centerY) }
+        assertEquals(emptyList(), s.down(2, under.rect.centerX, under.rect.centerY, 1)) // hidden by the wheel
+        assertEquals(emptyList(), s.up(2, 2))
+        assertEquals(emptyList(), s.cancel(1, 3)) // wheel closed, nothing committed
+        assertEquals(listOf(Press(under.component.action.keyCode)), s.down(3, under.rect.centerX, under.rect.centerY, 4))
+        s.cancelAll(5)
+    }
+
+    @Test fun wheelStaysInsideSurface() {
+        val s = gw2()
+        val radial = s.controls.first { it is RadialControl } as RadialControl
+        s.down(1, radial.rect.centerX, H - 1, 0) // touch near the bottom edge
+        assertTrue(radial.wheelY + radial.wheelRadius <= H && radial.wheelY - radial.wheelRadius >= 0)
+        assertTrue(radial.wheelX - radial.wheelRadius >= 0 && radial.wheelX + radial.wheelRadius <= W)
+        s.cancelAll(1)
     }
 
     @Test fun randomizedGesturesNeverLeaveStuckInput() { // NF-03
@@ -186,7 +240,16 @@ class EngineTest {
         assertFailsWith<ProfileError> { Profiles.parse(good.replace("\"schemaVersion\": 1", "\"schemaVersion\": 9")) }
         assertFailsWith<ProfileError> { Profiles.parse(good.replace("KEYCODE_M", "rm -rf")) }
         assertFailsWith<ProfileError> { Profiles.parse(good.replace("\"type\": \"key\"", "\"type\": \"shell\"")) }
-        assertFailsWith<ProfileError> { Profiles.parse(good.replace("0.37", "0.9")) } // camera overlaps skills
+        // Camera disc grown to swallow the skill arc: rejected as an overlap.
+        val grown = Profiles.builtIn("gw2-casual").let { p ->
+            p.copy(components = p.components.map { if (it is Component.CameraZone) it.copy(bounds = listOf(0.45f, 0.2f, 0.4f, 0.8f)) else it })
+        }
+        assertFailsWith<ProfileError> { Profiles.validate(grown) }
+        // A non-square circle could overlap a neighbour on a wider screen than designed for: rejected.
+        val oval = Profiles.builtIn("gw2-casual").let { p ->
+            p.copy(components = p.components.map { if (it.id == "jump" && it is Component.Button) it.copy(bounds = it.bounds.toMutableList().also { b -> b[3] = b[3] * 0.8f }) else it })
+        }
+        assertFailsWith<ProfileError> { Profiles.validate(oval) }
         assertFailsWith<ProfileError> { Profiles.parse(" ".repeat(Profiles.MAX_BYTES + 1)) }
         assertEquals(Profiles.builtIn("gw2-casual"), Profiles.parse(good)) // round trip
     }
