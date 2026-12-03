@@ -5,4 +5,4 @@ dependencyResolutionManagement {
     repositories { google(); mavenCentral() }
 }
 rootProject.name = "fold-controls"
-include(":input-core")
+include(":input-core", ":app", ":diagnostic-receiver")

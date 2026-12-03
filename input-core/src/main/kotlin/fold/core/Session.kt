@@ -1,8 +1,9 @@
 package fold.core
 
 /**
- * Session lifecycle (spec section 6). The epoch increases on every reset, so commands produced under an
- * older epoch are recognisably stale and dropped (IN-04). Active key state is never persisted.
+ * Session lifecycle (spec section 6). The epoch increases whenever a session starts or leaves ACTIVE, so
+ * commands produced before a suspend, error or stop are recognisably stale and dropped (IN-04). The backend
+ * is armed with the epoch before ACTIVE is entered, so arming and activation share one epoch. Active key state is never persisted.
  */
 class Session {
     enum class State { DISABLED, STARTING, ACTIVE, SUSPENDED, STOPPING, ERROR }
@@ -31,7 +32,7 @@ class Session {
 
     private fun go(next: State): Boolean {
         if (next !in allowed.getValue(state)) return false
-        epoch++
+        if (state == State.ACTIVE || next == State.STARTING) epoch++
         if (next != State.ERROR) error = null
         state = next
         return true
