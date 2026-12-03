@@ -263,6 +263,9 @@ class EngineTest {
         assertEquals(Glyph.MAP, wheel.sectors[0].icon)
         val encoded = Profiles.encode(p)
         assertEquals(p, Profiles.parse(encoded))
+        val legacy = Profiles.builtIn("desktop")
+        assertEquals(legacy, Profiles.parse(Profiles.encode(legacy)))
+        assertTrue(legacy.components.filterIsInstance<Component.Button>().all { it.icon == null })
         assertFailsWith<ProfileError> { Profiles.parse(encoded.replace("\"icon\": \"jump\"", "\"icon\": \"unknown\"")) }
     }
 
