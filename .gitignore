@@ -8,3 +8,6 @@ qa/.venv/
 qa/proto/
 qa/emulator_controller_pb2*.py
 __pycache__/
+keystore.properties
+*.jks
+dist/
