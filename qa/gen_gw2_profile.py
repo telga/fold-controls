@@ -81,8 +81,12 @@ def build():
     for i in range(5):
         x = 188 + 72 * i
         pill(f"f{i + 1}", f"F{i + 1}", f"KEYCODE_F{i + 1}", x, x + 64)
-    pill("lmb", "LMB", "MOUSE_LEFT", W - 148, W - 80, "mouse")
-    pill("rmb", "RMB", "MOUSE_RIGHT", W - 72, W - 4, "mouse")
+    # Camera zoom (GW2 default Page Up / Page Down), clear of skill 0 below.
+    pill("zoom-out", "-", "KEYCODE_PAGE_DOWN", 606, 654)
+    pill("zoom-in", "+", "KEYCODE_PAGE_UP", 662, 710)
+    pill("lmb", "LMB", "MOUSE_LEFT", 718, 762, "mouse")
+    pill("mmb", "MMB", "MOUSE_MIDDLE", 770, 814, "mouse")
+    pill("rmb", "RMB", "MOUSE_RIGHT", 822, 866, "mouse")
 
     profile = {"schemaVersion": 1, "id": "gw2-casual", "name": "GW2 Casual", "mode": "gaming",
                "target": {"packageName": None}, "designAspect": round(W / H, 3), "components": comps}

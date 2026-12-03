@@ -541,6 +541,23 @@ def mouse_buttons(d, L, run):
     run.check("F-03b", "mouse button down/up delivered (LMB, captured)", bool(pressed) and bool(released), f"{[(e['action'], e['buttons']) for e in ev]}")
 
 
+def zoom_and_middle(d, L, run):
+    """+ / - send Page Up / Page Down; MMB sends a middle click (button bit 4) to the captured pointer."""
+    d.clear_log()
+    for cid in ("zoom-in", "zoom-out"):
+        x, y = L.center(cid); d.touch({6: (x, y)}); time.sleep(.1); d.touch({6: None}); time.sleep(.1)
+    k = initial_downs(settle(d))
+    run.check("ZOOM", "+ sends Page Up, - sends Page Down",
+              k == [("down", "KEYCODE_PAGE_UP"), ("up", "KEYCODE_PAGE_UP"), ("down", "KEYCODE_PAGE_DOWN"), ("up", "KEYCODE_PAGE_DOWN")], f"{k}")
+    capture(d, True)
+    d.clear_log()
+    x, y = L.center("mmb"); d.touch({6: (x, y)}); time.sleep(.2); d.touch({6: None})
+    ev = mouse(settle(d))
+    capture(d, False)
+    run.check("MMB", "middle mouse button down/up", any(e["buttons"] & 4 for e in ev) and bool(ev) and ev[-1]["buttons"] == 0,
+              f"{[(e['action'], e['buttons']) for e in ev]}")
+
+
 def t12_focus_loss(d, L, run):
     mx, my = L.center("move"); r = L.radius("move")
     d.clear_log()
@@ -758,6 +775,7 @@ def main():
         run.check("F-03", "captured pointer receives SOURCE_MOUSE_RELATIVE deltas", bool(cam) and all(e["source"] == 0x20004 for e in cam),
                   f"sources={sorted({e['source'] for e in cam})}")
         mouse_buttons(d, L, run)
+        zoom_and_middle(d, L, run)
         t05_concurrent(d, L, run)
         t06_skill(d, L, run)
         t07_t08_wheel(d, L, run)
