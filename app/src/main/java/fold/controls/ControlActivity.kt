@@ -42,7 +42,8 @@ class ControlActivity : Activity() {
 
     override fun onDestroy() {
         super.onDestroy()
-        if (current === this) current = null
+        if (current !== this) return // an old instance finishing after a new session started
+        current = null
         if (!isChangingConfigurations && Controller.session.state != fold.core.Session.State.DISABLED) Controller.stop()
     }
 

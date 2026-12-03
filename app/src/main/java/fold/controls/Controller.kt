@@ -109,12 +109,12 @@ object Controller {
     }
 
     private val statusListener = object : IStatusListener.Stub() {
-        override fun onBlocked(reason: String) { main.post { suspendNow(reason) } }
+        override fun onBlocked(epoch: Long, reason: String) { main.post { if (session.epoch == epoch) suspendNow(reason) } }
     }
 
     /** Release everything and stop injecting, keep the layout; resuming requires [arm] (QS-05, UX-07). */
     fun suspendNow(reason: String) {
-        if (session.state != Session.State.ACTIVE && session.state != Session.State.STARTING) return
+        if (session.state !in setOf(Session.State.ACTIVE, Session.State.STARTING, Session.State.SUSPENDED)) return
         reset()
         session.suspend()
         status = "Paused: $reason"
@@ -130,7 +130,8 @@ object Controller {
         session.stop()
         targetTask = -1; targetPackage = null; controlTask = -1
         status = ""
-        main.post { ControlActivity.current?.finishAndRemoveTask() }
+        val activity = ControlActivity.current
+        main.post { activity?.finishAndRemoveTask() }
         unbind()
         changed()
     }
@@ -229,20 +230,35 @@ object Controller {
         override fun onServiceConnected(name: ComponentName?, binder: IBinder?) {
             if (binder == null || !binder.pingBinder()) return
             synchronized(bound) { service = IInputService.Stub.asInterface(binder); bound.notifyAll() }
-            binder.linkToDeath({ main.post { service = null; fail("input service died") } }, 0)
+            binder.linkToDeath({ main.post { lost(binder, "input service died") } }, 0)
         }
         override fun onServiceDisconnected(name: ComponentName?) {
-            synchronized(bound) { service = null }
-            main.post { if (session.state != Session.State.DISABLED) fail("input service disconnected") }
+            val binder = service?.asBinder() ?: return
+            main.post { lost(binder, "input service disconnected") }
         }
     }
 
-    private fun bind() { if (service == null) runCatching { Shizuku.bindUserService(args, connection) }.onFailure { fail("bind failed: ${it.message}") } }
+    /** Only the binder of the current service may fail the session; an old one dying after a restart may not. */
+    private fun lost(binder: IBinder, reason: String) {
+        if (service?.asBinder() !== binder) return
+        synchronized(bound) { service = null }
+        fail(reason)
+    }
 
+    private fun bind() {
+        worker.execute {
+            if (service == null) runCatching { Shizuku.bindUserService(args, connection) }.onFailure { main.post { fail("bind failed: ${it.message}") } }
+        }
+    }
+
+    /**
+     * bind and unbind both run on the worker, after any queued disarm/unsplit, so a quick restart's bind can
+     * never be undone by the previous session's unbind.
+     */
     private fun unbind() {
         val svc = service ?: return
-        service = null
-        worker.execute { runCatching { svc.disarm() } ; runCatching { Shizuku.unbindUserService(args, connection, true) } }
+        synchronized(bound) { service = null }
+        worker.execute { runCatching { svc.disarm() }; runCatching { Shizuku.unbindUserService(args, connection, true) } }
     }
 
     private fun awaitService(): IInputService? = synchronized(bound) {

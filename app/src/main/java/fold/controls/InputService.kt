@@ -38,7 +38,14 @@ class InputService : IInputService.Stub() {
             """{"type":"UI_SET_RELBIT","data":[0,1,6,8]}]}""")
         // While anything is held, keep checking that the target still has focus (IN-06). Idle sessions cost nothing.
         watchdog.scheduleWithFixedDelay({
-            synchronized(lock) { if (ledger.isNotEmpty() && target != null && !targetFocusedLocked(force = true)) block("focus left target") }
+            // An exception would cancel every later run, so any failure here blocks instead.
+            synchronized(lock) {
+                try {
+                    if (ledger.isNotEmpty() && target != null && !targetFocusedLocked(force = true)) block("focus left target")
+                } catch (t: Throwable) {
+                    runCatching { block("focus check failed") }
+                }
+            }
         }, 250, 250, TimeUnit.MILLISECONDS)
     }
 
@@ -94,9 +101,9 @@ class InputService : IInputService.Stub() {
 
     private fun block(reason: String) {
         releaseLocked()
-        val l = listener
+        val l = listener; val e = epoch
         disarmLocked()
-        runCatching { l?.onBlocked(reason) }
+        runCatching { l?.onBlocked(e, reason) }
     }
 
     private fun disarmLocked() {

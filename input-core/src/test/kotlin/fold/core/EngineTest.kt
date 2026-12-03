@@ -203,6 +203,21 @@ class EngineTest {
         s.stop(); assertEquals(Session.State.DISABLED, s.state)
     }
 
+    @Test fun everyTransitionExceptActivationInvalidatesPendingWork() {
+        val s = Session()
+        s.start(); val starting = s.epoch
+        s.suspend() // screen off while the first arm is in flight
+        assertTrue(s.epoch != starting) // so that arm's result is stale
+        val resumeArm = s.epoch
+        s.suspend() // screen off again while a resume arm is in flight
+        assertTrue(s.epoch != resumeArm)
+        val arm = s.epoch
+        s.activate()
+        assertEquals(arm, s.epoch) // arming and activation share one epoch
+        s.stop()
+        assertTrue(s.epoch != arm) // a split or arm finishing after stop is stale
+    }
+
     @Test fun wireRoundTrip() {
         val cmds = listOf(Press(17), Move(-3, 4), InputCommand.Scroll(1, -1), Release(17))
         assertEquals(cmds, Wire.unpack(Wire.pack(cmds)))
