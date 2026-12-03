@@ -9,12 +9,12 @@ Build it (or use the copy in `dist/`):
 ```fish
 cd ~/Projects/fold-controls
 ./gradlew :app:assembleRelease
-cp app/build/outputs/apk/release/app-release.apk dist/foldkbm-0.3.apk
+cp app/build/outputs/apk/release/app-release.apk dist/foldkbm-0.4.apk
 ```
 
 Then either:
 
-- **USB / wireless adb:** `adb install -r dist/foldkbm-0.3.apk`
+- **USB / wireless adb:** `adb install -r dist/foldkbm-0.4.apk`
 - **No adb:** send the APK to yourself (Drive, KDE Connect, email), open it on the phone, allow "Install unknown apps" for that app when Android asks.
 
 Later builds install over this one and keep your settings, because they're signed with the same dogfood key (`~/.config/foldkbm/dogfood.jks`). Back that key up; if it's lost, the next build needs an uninstall first.
@@ -43,7 +43,7 @@ Shizuku stops when the phone reboots. Repeat step 4 after a reboot (pairing is r
 4. If the bar says **PAUSED**, tap the game once, then **Resume**.
 5. Done: tap the tile again, or **Stop** in the control bar. The game goes back to full screen.
 
-Controls: left thumb anywhere bottom-left = joystick (WASD). Right thumb: the round **Camera** disc, skills 1 to 5 around it, 6 to 0 on the outer ring, Dodge / Jump / F / Swap on the right edge. **Menu** (left of skill 1): hold, flick toward an option, let go. Let go in the middle to cancel. Top strip: Esc, Target, F1 to F5, **-** (Page Down / zoom out), **+** (Page Up / zoom in), LMB, **MMB** (middle mouse click), RMB. The bar above switches profile (`GW2 Casual ⇄`), resumes and stops.
+Controls: left thumb anywhere bottom-left = joystick (WASD). Right thumb: the round **LOOK** disc, skills 1 to 5 around it, 6 to 0 on the outer ring, Dodge / Jump / F / Swap on the right edge. **MENU** sits above-right of the camera, between skill 5 and the action column: hold, flick toward an option, let go. Let go in the middle to cancel; the left joystick can stay held while the menu is open. Top strip: Esc, Target, F1 to F5, **-** (Page Down / zoom out), **+** (Page Up / zoom in), LMB, **MMB** (middle mouse click), RMB. The bar above switches profile (`GW2 Casual`), resumes and stops.
 
 Mount (X) and Mastery (J) on the wheel are placeholders: GW2 has no default for them. Set the same keys in GW2, or change the profile (below).
 

@@ -470,15 +470,42 @@ def t07_t08_wheel(d, L, run):
     d.touch({5: None})
     ev = settle(d)
     run.check("T08", "wheel release in centre emits nothing", not keys(ev) and not mouse(ev), f"{keys(ev)}")
-    # RM-04: while open, a second finger on a skill the wheel covers presses nothing.
-    covered = next(cid for cid in ("skill6", "skill1", "skill2", "skill7") if cid in L.components)
-    sx, sy = L.center(covered)
+    # RM-04: the relocated wheel overlaps an edge of skill 5, not its centre.
+    import math
+    covered = "skill5"
+    sx, sy = L.center(covered); button_radius = L.radius(covered)
+    wheel_radius = L.components["wheel"]["wheelRadiusDp"] * L.density
+    distance = math.dist((sx, sy), (wx, wy))
+    overlap = wheel_radius + button_radius - distance
+    run.check("RM-COVER", "relocated wheel temporarily covers an edge of skill 5", overlap > 2 * L.density,
+              f"overlap={overlap / L.density:.1f}dp")
+    if overlap > 2 * L.density:
+        # Inside both circles, well away from their borders; a second finger must not press skill 5.
+        tx = sx + (wx - sx) * button_radius * .7 / distance
+        ty = sy + (wy - sy) * button_radius * .7 / distance
+        d.clear_log()
+        d.touch({5: (wx, wy)}); time.sleep(.1)
+        d.touch({5: (wx, wy), 6: (tx, ty)}); time.sleep(.2)
+        d.touch({6: None}); time.sleep(.05); d.touch({5: None})
+        ev = settle(d)
+        run.check("RM-04", f"open wheel blocks {covered} underneath it", not keys(ev) and not mouse(ev), f"{keys(ev)}")
+    # A separate thumb can continue moving while the menu is open, and the wheel only commits on release.
+    mx, my = L.center("move"); throw = L.radius("move")
     d.clear_log()
-    d.touch({5: (wx, wy)}); time.sleep(.1)
-    d.touch({5: (wx, wy), 6: (sx, sy)}); time.sleep(.2)
-    d.touch({6: None}); time.sleep(.05); d.touch({5: None})
-    ev = settle(d)
-    run.check("RM-04", f"open wheel blocks {covered} underneath it", not keys(ev) and not mouse(ev), f"{keys(ev)}")
+    d.touch({1: (mx, my)}); d.touch({1: (mx, my - throw)}); time.sleep(.1)
+    d.touch({1: (mx, my - throw), 5: (wx, wy)})
+    d.touch({1: (mx, my - throw), 5: wheel_point(L, 0, 90)})
+    time.sleep(.2)
+    d.screenshot("gaming-wheel")
+    during = initial_downs(d.receiver_events())
+    d.touch({1: (mx, my - throw), 5: None}); time.sleep(.1)
+    after_wheel = initial_downs(d.receiver_events())
+    d.touch({1: None}); ev = settle(d)
+    run.check("RM-JOYSTICK", "wheel selection preserves independent held movement",
+              during == [("down", "KEYCODE_W")] and
+              after_wheel == [("down", "KEYCODE_W"), ("down", "KEYCODE_M"), ("up", "KEYCODE_M")] and
+              initial_downs(ev)[-1:] == [("up", "KEYCODE_W")] and not held_after(ev) and not mouse(ev),
+              f"during={during} after_wheel={after_wheel} end={initial_downs(ev)}")
 
 
 def t09_shared(d, L, run):
@@ -766,8 +793,20 @@ def main():
         run.check("F-04", "target upper, controls lower, target keeps focus",
                   tgt["bounds"][3] <= rect[1] and d.focus() == "foldkbm.diag", f"target={tgt['bounds']} control={rect} focus={d.focus()}")
         d.screenshot("gaming-active")
+        sx, sy = L.center("skill2")
+        d.touch({7: (sx, sy)}); time.sleep(.16); d.screenshot("gaming-pressed"); d.touch({7: None})
         problems = L.audit()
         run.check("UX-03", "gaming layout inside insets, no overlaps, targets >= 40dp", not problems, "; ".join(problems))
+        ax1, ay1, ax2, ay2 = L.area(); wx, wy = L.center("wheel")
+        radius = L.components["wheel"]["wheelRadiusDp"] * L.density
+        wheel_x = min(max(wx, ax1 + radius), ax2 - radius)
+        wheel_y = min(max(wy, ay1 + radius), ay2 - radius)
+        run.check("RM-LOC", "trigger at 82% x 39% in safe surface; wheel cannot clip",
+                  abs((wx - ax1) / (ax2 - ax1) - .82) < .015 and
+                  abs((wy - ay1) / (ay2 - ay1) - .39) < .015 and
+                  ax1 <= wheel_x - radius and wheel_x + radius <= ax2 and
+                  ay1 <= wheel_y - radius and wheel_y + radius <= ay2,
+                  f"trigger=({wx:.0f},{wy:.0f}) wheel=({wheel_x:.0f},{wheel_y:.0f}) radius={radius:.0f} safe={L.area()}")
         log = d.fold_log()
         run.check("F-01", "Shizuku UserService connects as shell and arms", "state=ACTIVE" in log, log[-300:])
         t02_t03_joystick(d, L, run)
