@@ -35,20 +35,50 @@ object Profiles {
     /** Validates fully before writing, so a bad import never replaces a working profile (T15). */
     fun import(c: Context, text: String): Profile {
         val p = Core.parse(text)
-        val tmp = File(dir(c), "${p.id}.json.tmp")
-        tmp.writeText(Core.encode(p))
-        if (!tmp.renameTo(File(dir(c), "${p.id}.json"))) { tmp.delete(); throw ProfileError("could not save profile") }
+        writeAtomic(File(dir(c), "${p.id}.json"), Core.encode(p))
         return p
     }
 
     fun export(c: Context, id: String): String = Core.encode(load(c, id))
 
     fun resetToDefault(c: Context, id: String) {
-        if (id in Core.builtInIds) File(dir(c), "$id.json").writeText(Core.encode(Core.builtIn(id)))
+        if (id !in Core.builtInIds) return
+        val bundled = Core.encode(Core.builtIn(id))
+        writeAtomic(File(dir(c), "$id.json"), bundled)
+        prefs(c).edit().putString("seeded:$id", sha(bundled)).apply()
     }
 
+    /**
+     * Seeds built-ins and refreshes stale copies when an app update ships a new built-in. The stored copy is
+     * remembered by a SHA-256 of what we last wrote: if the file still matches it, the user never touched it
+     * and it is replaced; if not, it is theirs and left alone. A copy from a build that predates this record
+     * is replaced only after its raw bytes are kept in `<id>.json.bak`, unless it equals the built-in.
+     */
     private fun seed(c: Context) {
-        Core.builtInIds.forEach { id -> File(dir(c), "$id.json").takeUnless { it.exists() }?.writeText(Core.encode(Core.builtIn(id))) }
+        val p = prefs(c)
+        Core.builtInIds.forEach { id ->
+            val f = File(dir(c), "$id.json")
+            val bundled = Core.encode(Core.builtIn(id))
+            val current = runCatching { f.readText() }.getOrNull()
+            val key = "seeded:$id"
+            val ours = when {
+                current == null -> true
+                p.contains(key) -> sha(current) == p.getString(key, null)
+                runCatching { Core.parse(current) == Core.builtIn(id) }.getOrDefault(false) -> true
+                else -> { File(dir(c), "$id.json.bak").writeText(current); true }
+            }
+            if (ours && current != bundled) writeAtomic(f, bundled)
+            if (ours) p.edit().putString(key, sha(bundled)).apply()
+        }
+    }
+
+    private fun sha(s: String) = java.security.MessageDigest.getInstance("SHA-256").digest(s.toByteArray())
+        .joinToString("") { "%02x".format(it) }
+
+    private fun writeAtomic(f: File, text: String) {
+        val tmp = File(f.parentFile, "${f.name}.tmp")
+        tmp.writeText(text)
+        if (!tmp.renameTo(f)) { tmp.delete(); throw ProfileError("could not save ${f.name}") }
     }
 
     fun launcherPackages(c: Context): List<String> =
