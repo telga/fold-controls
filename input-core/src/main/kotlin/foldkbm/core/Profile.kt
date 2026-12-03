@@ -30,7 +30,16 @@ data class Action(val type: String, val code: String) {
 }
 
 @Serializable
-data class Sector(val label: String, val action: Action)
+enum class Glyph {
+    @SerialName("radial") RADIAL, @SerialName("jump") JUMP, @SerialName("dodge") DODGE,
+    @SerialName("interact") INTERACT, @SerialName("swap") SWAP, @SerialName("map") MAP,
+    @SerialName("inventory") INVENTORY, @SerialName("hero") HERO, @SerialName("trading") TRADING,
+    @SerialName("close") CLOSE, @SerialName("guild") GUILD, @SerialName("mastery") MASTERY,
+    @SerialName("mount") MOUNT,
+}
+
+@Serializable
+data class Sector(val label: String, val action: Action, val icon: Glyph? = null)
 
 @Serializable
 data class KeyCell(val key: String, val width: Float = 1f, val label: String? = null)
@@ -73,7 +82,7 @@ sealed class Component {
     data class Button(
         override val id: String, override val bounds: List<Float>, override val z: Int = 0,
         override val shape: Shape = Shape.RECT,
-        val action: Action, val label: String? = null,
+        val action: Action, val label: String? = null, val icon: Glyph? = null,
     ) : Component()
 
     @Serializable @SerialName("radialMenu")
@@ -84,6 +93,7 @@ sealed class Component {
         val deadzoneDp: Float = 24f,
         val wheelRadiusDp: Float = 110f,
         val label: String? = null,
+        val icon: Glyph? = null,
     ) : Component()
 
     @Serializable @SerialName("keyboard")

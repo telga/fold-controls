@@ -86,6 +86,26 @@ class EngineTest {
         assertEquals(listOf(Release(2)), s.cancel(2, 30))
     }
 
+    @Test fun radialTriggerRelocationKeepsJoystickIndependent() {
+        val s = gw2(); val w = s.rect("wheel"); val move = s.rect("move"); val camera = s.rect("camera")
+        assertTrue(kotlin.math.abs(w.centerX / W - 0.82f) < 0.015f)
+        assertTrue(kotlin.math.abs(w.centerY / H - 0.39f) < 0.015f)
+        assertTrue(kotlin.math.abs(camera.centerX / W - 610f / 870f) < 0.002f)
+        assertTrue(kotlin.math.abs(camera.centerY / H - 256f / 349f) < 0.002f)
+        val radial = s.controls.filterIsInstance<RadialControl>().single()
+        s.down(1, move.centerX, move.centerY, 0)
+        assertEquals(listOf(Press(W_KEY)), s.move(1, move.centerX, move.centerY - 100))
+        s.down(2, w.centerX, w.centerY, 1)
+        assertEquals(w.centerX, radial.wheelX)
+        assertEquals(w.centerY, radial.wheelY)
+        assertTrue(radial.wheelX + radial.wheelRadius <= W && radial.wheelY - radial.wheelRadius >= 0)
+        s.move(2, w.centerX, w.centerY - 30)
+        assertEquals(0, radial.highlighted)
+        assertEquals(listOf(Press(50), Release(50)), s.up(2, 10))
+        assertEquals(setOf(W_KEY), s.held)
+        assertEquals(listOf(Release(W_KEY)), s.cancelAll(11))
+    }
+
     @Test fun wheelCommitsExactlyOneActionWithoutCameraLeak() { // T07
         val s = gw2(); val w = s.rect("wheel")
         assertEquals(emptyList(), s.down(4, w.centerX, w.centerY, 0))
@@ -232,6 +252,18 @@ class EngineTest {
         s.down(1, r.centerX, r.centerY, 5000); s.down(2, r.centerX + 50, r.centerY, 5000)
         s.up(2, 5050)
         assertEquals(listOf(Press(273), Release(273)), s.up(1, 5060)) // two-finger tap: right click
+    }
+
+    @Test fun profileIconsRoundTripAndRejectUnknownValues() {
+        val p = Profiles.builtIn("gw2-casual")
+        val jump = p.components.filterIsInstance<Component.Button>().first { it.id == "jump" }
+        val wheel = p.components.filterIsInstance<Component.RadialMenu>().single()
+        assertEquals(Glyph.JUMP, jump.icon)
+        assertEquals(Glyph.RADIAL, wheel.icon)
+        assertEquals(Glyph.MAP, wheel.sectors[0].icon)
+        val encoded = Profiles.encode(p)
+        assertEquals(p, Profiles.parse(encoded))
+        assertFailsWith<ProfileError> { Profiles.parse(encoded.replace("\"icon\": \"jump\"", "\"icon\": \"unknown\"")) }
     }
 
     @Test fun malformedProfilesRejected() { // T15

@@ -215,7 +215,8 @@
     "type": "key",
     "code": "KEYCODE_V"
    },
-   "label": "Dodge"
+   "label": "Dodge",
+   "icon": "dodge"
   },
   {
    "id": "jump",
@@ -231,7 +232,8 @@
     "type": "key",
     "code": "KEYCODE_SPACE"
    },
-   "label": "Jump"
+   "label": "Jump",
+   "icon": "jump"
   },
   {
    "id": "interact",
@@ -247,7 +249,8 @@
     "type": "key",
     "code": "KEYCODE_F"
    },
-   "label": "F"
+   "label": "F",
+   "icon": "interact"
   },
   {
    "id": "swap",
@@ -263,19 +266,21 @@
     "type": "key",
     "code": "KEYCODE_GRAVE"
    },
-   "label": "Swap"
+   "label": "Swap",
+   "icon": "swap"
   },
   {
    "id": "wheel",
    "type": "radialMenu",
    "shape": "circle",
    "bounds": [
-    0.4531,
-    0.8166,
+    0.7855,
+    0.304,
     0.069,
     0.1719
    ],
    "label": "Menu",
+   "icon": "radial",
    "deadzoneDp": 24,
    "wheelRadiusDp": 110,
    "sectors": [
@@ -284,56 +289,64 @@
      "action": {
       "type": "key",
       "code": "KEYCODE_M"
-     }
+     },
+     "icon": "map"
     },
     {
      "label": "Inventory",
      "action": {
       "type": "key",
       "code": "KEYCODE_I"
-     }
+     },
+     "icon": "inventory"
     },
     {
      "label": "Hero",
      "action": {
       "type": "key",
       "code": "KEYCODE_H"
-     }
+     },
+     "icon": "hero"
     },
     {
      "label": "Trading",
      "action": {
       "type": "key",
       "code": "KEYCODE_O"
-     }
+     },
+     "icon": "trading"
     },
     {
      "label": "Escape",
      "action": {
       "type": "key",
       "code": "KEYCODE_ESCAPE"
-     }
+     },
+     "icon": "close"
     },
     {
      "label": "Guild",
      "action": {
       "type": "key",
       "code": "KEYCODE_G"
-     }
+     },
+     "icon": "guild"
     },
     {
      "label": "Mastery",
      "action": {
       "type": "key",
       "code": "KEYCODE_J"
-     }
+     },
+     "icon": "mastery"
     },
     {
      "label": "Mount",
      "action": {
       "type": "key",
       "code": "KEYCODE_X"
-     }
+     },
+     "icon": "mount"
     }
    ]
   },

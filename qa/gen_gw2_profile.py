@@ -21,8 +21,10 @@ CAMERA = (610.0, 256.0, 92.0)  # centre x, centre y, radius
 INNER_R, INNER_ANGLES, INNER_D = 130.0, [205, 177, 149, 121, 93], 56.0
 OUTER_R, OUTER_FROM, OUTER_TO, OUTER_D = 192.0, 165.0, 100.0, 46.0
 
-SECTORS = [("Map", "KEYCODE_M"), ("Inventory", "KEYCODE_I"), ("Hero", "KEYCODE_H"), ("Trading", "KEYCODE_O"),
-           ("Escape", "KEYCODE_ESCAPE"), ("Guild", "KEYCODE_G"), ("Mastery", "KEYCODE_J"), ("Mount", "KEYCODE_X")]
+SECTORS = [("Map", "KEYCODE_M", "map"), ("Inventory", "KEYCODE_I", "inventory"),
+           ("Hero", "KEYCODE_H", "hero"), ("Trading", "KEYCODE_O", "trading"),
+           ("Escape", "KEYCODE_ESCAPE", "close"), ("Guild", "KEYCODE_G", "guild"),
+           ("Mastery", "KEYCODE_J", "mastery"), ("Mount", "KEYCODE_X", "mount")]
 
 
 def build():
@@ -34,9 +36,12 @@ def build():
     def norm_box(x1, y1, x2, y2):
         return [round(x1 / W, 4), round(y1 / H, 4), round((x2 - x1) / W, 4), round((y2 - y1) / H, 4)]
 
-    def button(cid, label, code, cx, cy, d, kind="key"):
-        comps.append({"id": cid, "type": "button", "shape": "circle", "bounds": norm_circle(cx, cy, d),
-                      "action": {"type": kind, "code": code}, "label": label})
+    def button(cid, label, code, cx, cy, d, kind="key", icon=None):
+        c = {"id": cid, "type": "button", "shape": "circle", "bounds": norm_circle(cx, cy, d),
+             "action": {"type": kind, "code": code}, "label": label}
+        if icon:
+            c["icon"] = icon
+        comps.append(c)
         geo[cid] = ("c", cx, cy, d / 2)
 
     def pill(cid, label, code, x1, x2, kind="key"):
@@ -62,17 +67,17 @@ def build():
 
     # Right edge column: the panic buttons biggest and lowest, nearest the resting thumb.
     rx = W - 40
-    button("dodge", "Dodge", "KEYCODE_V", rx - 2, H - 38, 68)
-    button("jump", "Jump", "KEYCODE_SPACE", rx, H - 118, 58)
-    button("interact", "F", "KEYCODE_F", rx, H - 186, 50)
-    button("swap", "Swap", "KEYCODE_GRAVE", rx, H - 246, 50)
+    button("dodge", "Dodge", "KEYCODE_V", rx - 2, H - 38, 68, icon="dodge")
+    button("jump", "Jump", "KEYCODE_SPACE", rx, H - 118, 58, icon="jump")
+    button("interact", "F", "KEYCODE_F", rx, H - 186, 50, icon="interact")
+    button("swap", "Swap", "KEYCODE_GRAVE", rx, H - 246, 50, icon="swap")
 
-    # Radial trigger: just left of skill 1, reachable by the right thumb without crossing the camera.
-    s1 = math.radians(INNER_ANGLES[0])
-    wx, wy = cx + INNER_R * math.cos(s1) - 68, H - 34
+    # Right-thumb radial trigger in the open pocket between skill 5 and the action column.
+    # The wheel opens temporarily over nearby controls; its centre stays on the trigger at this aspect.
+    wx, wy = W * 0.82, H * 0.39
     comps.append({"id": "wheel", "type": "radialMenu", "shape": "circle", "bounds": norm_circle(wx, wy, 60),
-                  "label": "Menu", "deadzoneDp": 24, "wheelRadiusDp": 110,
-                  "sectors": [{"label": l, "action": {"type": "key", "code": c}} for l, c in SECTORS]})
+                  "label": "Menu", "icon": "radial", "deadzoneDp": 24, "wheelRadiusDp": 110,
+                  "sectors": [{"label": l, "action": {"type": "key", "code": c}, "icon": icon} for l, c, icon in SECTORS]})
     geo["wheel"] = ("c", wx, wy, 30)
 
     # Top row: compact pills, menus left, mouse buttons right.
