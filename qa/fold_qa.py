@@ -142,9 +142,24 @@ class Fixture:
             d.sh(f"input swipe {int(w * .8)} {int(h * .3)} {int(w * .2)} {int(h * .3)} 250"); time.sleep(1)
         raise RuntimeError("foldkbm tile not found in Quick Settings")
 
-    def start(self, profile="gw2-casual", target=RECEIVER):
+    def grant_shizuku(self):
+        """Labelled setup: a fresh install must be allowed in Shizuku's own dialog, as a user would."""
         d = self.d
-        d.sh("am force-stop foldkbm.app")
+        d.sh("cmd statusbar collapse")
+        d.sh("am start -W -n foldkbm.app/.SettingsActivity"); time.sleep(1.5)
+        for want in ("Allow Shizuku access", "Allow all the time"):
+            for text, *b in d.ui_nodes():
+                if text == want:
+                    x1, y1, x2, y2 = map(int, b)
+                    d.touch({9: ((x1 + x2) / 2, (y1 + y2) / 2)}); time.sleep(.08); d.touch({9: None}); time.sleep(2)
+                    break
+
+    def start(self, profile="gw2-casual", target=RECEIVER):
+        """Ends any session the way a user would (Stop), never force-stop: after a force-stop Android leaves
+        the app 'stopped' and SystemUI drops tile taps until the app is opened again."""
+        d = self.d
+        self.end_session()
+        d.sh("settings put system accelerometer_rotation 0"); d.sh("settings put system user_rotation 1")
         d.sh(f"cmd statusbar add-tile {TILE}")
         d.sh(f"am start -W -n {target}"); time.sleep(1)
         self.select_profile(profile)
@@ -152,6 +167,7 @@ class Fixture:
         d.clear_log()
         # A tap counts once the control surface's window exists; logcat can drop lines right after -c,
         # so it is not used to decide whether to tap again (a second tap would toggle the session off).
+        clicks_before = d.fold_log().count("tile click")
         for attempt in range(2):
             self.tile_tap()
             for _ in range(20):
@@ -159,6 +175,7 @@ class Fixture:
                 time.sleep(0.25)
             if self._surface_task(): break
             d.sh("cmd statusbar collapse"); time.sleep(1)
+            if self._surface_task() or d.fold_log().count("tile click") > clicks_before: break  # slow, not missed: never re-toggle
         else:
             raise RuntimeError("tile tap did not open the control surface: " + d.fold_log()[-300:])
         for _ in range(60):
@@ -202,34 +219,95 @@ class Fixture:
             raise RuntimeError("control surface not visible")
         return t["bounds"]
 
+    def end_session(self):
+        """End any session (active, paused, hidden) through the tile, the user's own off switch. A control
+        window existing at all, visible or not, means a session is live."""
+        d = self.d
+        d.sh("cmd statusbar collapse")
+        if "foldkbm.app.ControlActivity" not in d.sh("am stack list"):
+            return
+        self.tile_tap()
+        for _ in range(24):
+            if "foldkbm.app.ControlActivity" not in d.sh("am stack list"): break
+            time.sleep(.25)
+        d.sh("cmd statusbar collapse")
+
     def stop(self):
+        """Cleanup at the end of a run or after a crash test. Reopening the app clears the 'stopped' state."""
+        self.end_session()
         self.d.sh("am force-stop foldkbm.app")
+        self.d.sh("am start -W -n foldkbm.app/.SettingsActivity"); self.d.sh("input keyevent KEYCODE_HOME")
 
 
 class Layout:
-    """Maps a profile component to display pixels, mirroring ControlView: a 28dp bar, then the surface."""
+    """Maps a profile component to display pixels, mirroring ControlView: a 28dp bar, 6dp padding, and the
+    navigation-bar / mandatory-gesture insets the view lays controls out inside."""
 
     def __init__(self, d, rect, profile_id):
         self.rect = rect
         density = int(re.search(r"(\d+)", d.sh("wm density").splitlines()[-1]).group(1)) / 160
         self.bar = 28 * density
+        self.pad = 6 * density
         self.density = density
+        self.nav = self._nav_inset(d, rect)
         src = ROOT / "input-core/src/main/resources/profiles" / f"{profile_id}.json"
         self.components = {c["id"]: c for c in json.loads(src.read_text())["components"]}
 
-    def box(self, cid):
+    @staticmethod
+    def _nav_inset(d, rect):
+        """Bottom inset the control window sees: the nav bar / bottom gesture area overlapping it."""
+        out = d.sh("dumpsys window displays")
+        bottom = 0
+        for m in re.finditer(r"type=(?:navigationBars|mandatorySystemGestures) frame=\[(-?\d+),(-?\d+)\]\[(-?\d+),(-?\d+)\].*sideHint=BOTTOM", out):
+            top = int(m.group(2))
+            if rect[1] < top < rect[3]:
+                bottom = max(bottom, rect[3] - top)
+        return bottom
+
+    def area(self):
         l, t, r, b = self.rect
-        w, h = r - l, b - t - self.bar
+        return l + self.pad, t + self.bar + self.pad, r - self.pad, b - self.nav - self.pad
+
+    def box(self, cid):
+        ax1, ay1, ax2, ay2 = self.area()
+        w, h = ax2 - ax1, ay2 - ay1
         x, y, cw, ch = self.components[cid]["bounds"]
-        return l + x * w, t + self.bar + y * h, l + (x + cw) * w, t + self.bar + (y + ch) * h
+        return ax1 + x * w, ay1 + y * h, ax1 + (x + cw) * w, ay1 + (y + ch) * h
 
     def center(self, cid):
         x1, y1, x2, y2 = self.box(cid)
         return (x1 + x2) / 2, (y1 + y2) / 2
 
     def radius(self, cid):
+        """Touch radius: the joystick's configured throw, else the circle inscribed in its bounds."""
+        c = self.components[cid]
+        if c.get("radiusDp"):
+            return c["radiusDp"] * self.density
         x1, y1, x2, y2 = self.box(cid)
         return min(x2 - x1, y2 - y1) / 2
+
+    def audit(self):
+        """Geometry problems on screen: outside the safe area, overlapping, or touch targets under 40dp."""
+        import itertools, math
+        ax1, ay1, ax2, ay2 = self.area()
+        problems, geo = [], {}
+        for cid, c in self.components.items():
+            x1, y1, x2, y2 = self.box(cid)
+            if c.get("shape") == "circle":
+                r = min(x2 - x1, y2 - y1) / 2
+                geo[cid] = ("c", (x1 + x2) / 2, (y1 + y2) / 2, r)
+                x1, y1, x2, y2 = geo[cid][1] - r, geo[cid][2] - r, geo[cid][1] + r, geo[cid][2] + r
+            else:
+                geo[cid] = ("r", x1, y1, x2, y2)
+            if x1 < ax1 - 1 or y1 < ay1 - 1 or x2 > ax2 + 1 or y2 > ay2 + 1:
+                problems.append(f"{cid} outside safe area")
+            if c["type"] in ("button", "radialMenu") and min(x2 - x1, y2 - y1) / self.density < 39.5:
+                problems.append(f"{cid} smaller than 40dp ({min(x2 - x1, y2 - y1) / self.density:.0f}dp)")
+        for a, b in itertools.combinations(geo, 2):
+            ga, gb = geo[a], geo[b]
+            if ga[0] == gb[0] == "c" and math.hypot(ga[1] - gb[1], ga[2] - gb[2]) < ga[3] + gb[3] + 2 * self.density:
+                problems.append(f"{a} touches {b}")
+        return problems
 
 
 # --- assertions on the receiver log ------------------------------------------------------------------
@@ -347,31 +425,108 @@ def t06_skill(d, L, run):
     run.check("T06", "skill hold then release: one down/up", initial_downs(ev) == [("down", "KEYCODE_1"), ("up", "KEYCODE_1")], f"{initial_downs(ev)}")
 
 
+def wheel_point(L, sector, dist_dp):
+    """Display point `dist_dp` from the wheel trigger centre, aimed at the middle of `sector` (0 = up, clockwise)."""
+    import math
+    wx, wy = L.center("wheel")
+    n = len(L.components["wheel"]["sectors"])
+    a = math.radians(sector * 360 / n)
+    d = dist_dp * L.density
+    return wx + d * math.sin(a), wy - d * math.cos(a)
+
+
+def sector_code(L, i):
+    return L.components["wheel"]["sectors"][i]["action"]["code"]
+
+
 def t07_t08_wheel(d, L, run):
     wx, wy = L.center("wheel")
+    # T07: drag up to Map, wander across the camera and skills, come back: exactly one M, no mouse, no skill.
     d.clear_log()
-    d.drag(5, [(wx, wy), (wx, wy - 60), (wx, wy - 150), (wx + 500, wy - 150), (wx, wy - 150)])
+    d.drag(5, [(wx, wy), wheel_point(L, 0, 30), wheel_point(L, 0, 90), (wx + 400, wy - 200), wheel_point(L, 0, 90)])
     d.touch({5: None})
     ev = settle(d)
-    run.check("T07", "wheel flick up commits exactly Map (M), no camera leak",
+    run.check("T07", "wheel drag commits exactly Map, no camera or skill leak",
               initial_downs(ev) == [("down", "KEYCODE_M"), ("up", "KEYCODE_M")] and not mouse(ev), f"keys={initial_downs(ev)} mouse={len(mouse(ev))}")
+    # RM-06: a 32dp flick toward a sector selects it without travelling to the drawn label.
     d.clear_log()
-    d.drag(5, [(wx, wy), (wx, wy - 150), (wx + 2, wy + 2)])
+    d.drag(5, [(wx, wy), wheel_point(L, 2, 32)], step_s=0.01); d.touch({5: None})
+    ev = settle(d)
+    want = sector_code(L, 2)
+    run.check("RM-06", f"short flick selects sector 2 ({want})", initial_downs(ev) == [("down", want), ("up", want)], f"{initial_downs(ev)}")
+    # RM-03: sector boundaries, just either side of the line between sector 0 and 1.
+    import math
+    n = len(L.components["wheel"]["sectors"]); half = 180 / n
+    for deg, idx in [(half - 4, 0), (half + 4, 1)]:
+        d.clear_log()
+        a = math.radians(deg); p = (wx + 80 * L.density * math.sin(a), wy - 80 * L.density * math.cos(a))
+        d.drag(5, [(wx, wy), p]); d.touch({5: None})
+        ev = settle(d)
+        want = sector_code(L, idx)
+        run.check("RM-03", f"{deg:.1f}° selects sector {idx} ({want})", initial_downs(ev) == [("down", want), ("up", want)], f"{initial_downs(ev)}")
+    # T08: back to the centre deadzone before release: nothing.
+    d.clear_log()
+    d.drag(5, [(wx, wy), wheel_point(L, 0, 90), (wx + 2, wy + 2)])
     d.touch({5: None})
     ev = settle(d)
-    run.check("T08", "wheel return to centre emits nothing", not keys(ev) and not mouse(ev), f"{keys(ev)}")
+    run.check("T08", "wheel release in centre emits nothing", not keys(ev) and not mouse(ev), f"{keys(ev)}")
+    # RM-04: while open, a second finger on a skill the wheel covers presses nothing.
+    covered = next(cid for cid in ("skill6", "skill1", "skill2", "skill7") if cid in L.components)
+    sx, sy = L.center(covered)
+    d.clear_log()
+    d.touch({5: (wx, wy)}); time.sleep(.1)
+    d.touch({5: (wx, wy), 6: (sx, sy)}); time.sleep(.2)
+    d.touch({6: None}); time.sleep(.05); d.touch({5: None})
+    ev = settle(d)
+    run.check("RM-04", f"open wheel blocks {covered} underneath it", not keys(ev) and not mouse(ev), f"{keys(ev)}")
 
 
 def t09_shared(d, L, run):
-    ax, ay = L.center("map"); wx, wy = L.center("wheel")
+    """Esc pill held while the wheel commits its Escape sector: Esc stays down until the pill lifts."""
+    ex, ey = L.center("escape")
+    esc = next(i for i, s in enumerate(L.components["wheel"]["sectors"]) if s["action"]["code"] == "KEYCODE_ESCAPE")
+    wx, wy = L.center("wheel")
     d.clear_log()
-    d.touch({1: (ax, ay)}); time.sleep(.1)
-    d.drag(2, [(wx, wy), (wx, wy - 150)]); d.touch({1: (ax, ay), 2: None}); time.sleep(.3)
+    d.touch({1: (ex, ey)}); time.sleep(.1)
+    d.drag(2, [(wx, wy), wheel_point(L, esc, 90)]); d.touch({1: (ex, ey), 2: None}); time.sleep(.3)
     mid = initial_downs(settle(d, .2))
     d.touch({1: None})
     ev = settle(d)
-    ok = mid == [("down", "KEYCODE_M")] and initial_downs(ev) == [("down", "KEYCODE_M"), ("up", "KEYCODE_M")]
-    run.check("T09", "two controls share M: held until last owner lifts", ok, f"mid={mid} end={initial_downs(ev)}")
+    ok = mid == [("down", "KEYCODE_ESCAPE")] and initial_downs(ev) == [("down", "KEYCODE_ESCAPE"), ("up", "KEYCODE_ESCAPE")]
+    run.check("T09", "two controls share Esc: held until last owner lifts", ok, f"mid={mid} end={initial_downs(ev)}")
+
+
+def wheel_interrupted(d, fx, L, run):
+    """Wheel open on a sector, joystick holding W, then the session pauses (screen off): nothing commits, W released."""
+    mx, my = L.center("move"); r = L.radius("move"); wx, wy = L.center("wheel")
+    d.clear_log()
+    d.touch({1: (mx, my)}); d.touch({1: (mx, my - r)}); time.sleep(.2)
+    d.touch({1: (mx, my - r), 5: (wx, wy)}); time.sleep(.05)
+    d.touch({1: (mx, my - r), 5: wheel_point(L, 0, 90)}); time.sleep(.2)
+    d.sh("input keyevent KEYCODE_SLEEP"); time.sleep(1.5)
+    d.touch({5: None, 1: None}); time.sleep(.3)
+    ev = d.receiver_events()
+    d.sh("input keyevent KEYCODE_WAKEUP"); d.sh("wm dismiss-keyguard"); time.sleep(1)
+    k = initial_downs(ev)
+    ok = ("down", "KEYCODE_W") in k and ("down", "KEYCODE_M") not in k and not held_after(ev)
+    run.check("RM-02", "interrupted wheel never commits; movement released", ok, f"keys={k} held={held_after(ev)}")
+
+
+def stop_mid_gesture(d, fx, L, run):
+    """Stop in the control bar while moving, looking and holding a skill: everything released, session off."""
+    mx, my = L.center("move"); r = L.radius("move"); sx, sy = L.center("skill2"); cx, cy = L.center("camera")
+    d.clear_log()
+    d.touch({1: (mx, my)}); d.touch({1: (mx + r, my - r)}); time.sleep(.1)
+    d.touch({1: (mx + r, my - r), 2: (sx, sy)}); time.sleep(.1)
+    d.touch({1: (mx + r, my - r), 2: (sx, sy), 3: (cx, cy)}); time.sleep(.1)
+    d.touch({1: (mx + r, my - r), 2: (sx, sy), 3: (cx + 20, cy)}); time.sleep(.1)
+    rect = L.rect
+    d.touch({1: (mx + r, my - r), 2: (sx, sy), 3: (cx + 20, cy), 4: (rect[2] - 35 * L.density, rect[1] + 14 * L.density)}); time.sleep(1.5)
+    ev = d.receiver_events(); log = d.fold_log()
+    d.touch({1: None, 2: None, 3: None, 4: None})
+    k = initial_downs(ev)
+    ok = {("down", "KEYCODE_W"), ("down", "KEYCODE_D"), ("down", "KEYCODE_2")} <= set(k) and not held_after(ev) and "state=DISABLED" in log
+    run.check("T01b", "Stop during movement + camera + held skill releases all", ok, f"keys={k} held={held_after(ev)} disabled={'state=DISABLED' in log}")
 
 
 def mouse_buttons(d, L, run):
@@ -489,7 +644,8 @@ def t10_profile_switch(d, L, run):
     d.touch({7: (bx, by)}); time.sleep(.1); d.touch({7: None}); time.sleep(1.5)
     ev = d.receiver_events(); log = d.fold_log()
     d.touch({1: None})
-    after = log[log.find("profile=desktop"):] if "profile=desktop" in log else ""
+    switched = re.search(r"profile=(?!gw2-casual )([\w-]+) status=Paused: switching profile", log)
+    after = log[switched.start():] if switched else ""
     ok = "KEYCODE_W" not in held_after(ev) and "state=ACTIVE" in after
     run.check("T10", "profile switch releases held input then activates new profile", ok, f"held={held_after(ev)} log={log[-300:]}")
 
@@ -586,12 +742,15 @@ def main():
     d.sh("settings put system accelerometer_rotation 0"); d.sh("settings put system user_rotation 1")
     d.posture(pb.Posture.POSTURE_OPENED)
     try:
+        fx.grant_shizuku()
         rect = fx.start("gw2-casual")
         L = Layout(d, rect, "gw2-casual")
         tgt = d.task("foldkbm.diag")
         run.check("F-04", "target upper, controls lower, target keeps focus",
                   tgt["bounds"][3] <= rect[1] and d.focus() == "foldkbm.diag", f"target={tgt['bounds']} control={rect} focus={d.focus()}")
         d.screenshot("gaming-active")
+        problems = L.audit()
+        run.check("UX-03", "gaming layout inside insets, no overlaps, targets >= 40dp", not problems, "; ".join(problems))
         log = d.fold_log()
         run.check("F-01", "Shizuku UserService connects as shell and arms", "state=ACTIVE" in log, log[-300:])
         t02_t03_joystick(d, L, run)
@@ -603,14 +762,18 @@ def main():
         t06_skill(d, L, run)
         t07_t08_wheel(d, L, run)
         t09_shared(d, L, run)
+        wheel_interrupted(d, fx, L, run)
+        L = Layout(d, fx.start("gw2-casual"), "gw2-casual")
         t10_profile_switch(d, L, run)
-        L = Layout(d, fx.control_rect(), "desktop")
+        L = Layout(d, fx.start("desktop"), "desktop")
         d.screenshot("desktop-active")
         desktop(d, L, run)
         fx.select_profile("gw2-casual")
         latency = t01_disable(d, fx, run)
         print("latency (touch -> backend ack, emulator):", latency)
 
+        L = Layout(d, fx.start("gw2-casual"), "gw2-casual")
+        stop_mid_gesture(d, fx, L, run)
         L = Layout(d, fx.start("gw2-casual"), "gw2-casual")
         t12_focus_loss(d, L, run)
         L = Layout(d, fx.start("gw2-casual"), "gw2-casual")
