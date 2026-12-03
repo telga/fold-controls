@@ -1,0 +1,211 @@
+package fold.controls
+
+import android.content.Context
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Paint
+import android.graphics.RectF
+import android.os.SystemClock
+import android.view.HapticFeedbackConstants
+import android.view.MotionEvent
+import android.view.View
+import fold.core.ButtonControl
+import fold.core.CameraControl
+import fold.core.InputCommand
+import fold.core.JoystickControl
+import fold.core.KeyboardControl
+import fold.core.Profile
+import fold.core.RadialControl
+import fold.core.Session
+import fold.core.Surface
+import fold.core.TrackpadControl
+import kotlin.math.PI
+import kotlin.math.cos
+import kotlin.math.sin
+
+/**
+ * Renders the active profile and feeds raw MotionEvents to the engine by pointer ID (GM-12). No privileged
+ * work here: the view only hands engine output to the Controller.
+ */
+class ControlView(context: Context) : View(context) {
+    private var surface: Surface? = null
+    private var builtFor: Triple<Profile?, Int, Int>? = null
+    private val dp = resources.displayMetrics.density
+    private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val stroke = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = 1.5f * dp }
+    private val label = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.argb(220, 235, 235, 245); textAlign = Paint.Align.CENTER; textSize = 13 * dp }
+    private val header = Paint(label).apply { textAlign = Paint.Align.LEFT; textSize = 12 * dp }
+    private val onChange: () -> Unit = { post { rebuildIfNeeded(); invalidate() } }
+    private var modeBar = RectF()
+    private var stopRect = RectF()
+    private var resumeRect = RectF()
+
+    init {
+        setBackgroundColor(Color.rgb(16, 17, 22))
+        isHapticFeedbackEnabled = true
+    }
+
+    override fun onAttachedToWindow() { super.onAttachedToWindow(); Controller.observe(onChange) }
+    override fun onDetachedFromWindow() { Controller.unobserve(onChange); cancelGestures(); super.onDetachedFromWindow() }
+
+    override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
+        // Rotation or resize mid-gesture: cancel everything, never re-map a held pointer (QS-05).
+        cancelGestures()
+        rebuildIfNeeded()
+    }
+
+    private val barHeight get() = 28 * dp
+
+    private fun rebuildIfNeeded() {
+        val p = Controller.profile ?: return
+        val key = Triple(p, width, height)
+        if (key == builtFor || width == 0) return
+        surface?.let { Controller.dispatch(it.cancelAll(SystemClock.uptimeMillis()), SystemClock.elapsedRealtimeNanos()) }
+        builtFor = key
+        surface = Surface(p, width.toFloat(), height - barHeight, dp)
+    }
+
+    fun cancelGestures() {
+        val s = surface ?: return
+        Controller.dispatch(s.cancelAll(SystemClock.uptimeMillis()), SystemClock.elapsedRealtimeNanos())
+        invalidate()
+    }
+
+    override fun onTouchEvent(e: MotionEvent): Boolean {
+        // Only fingers drive controls. Our own virtual mouse must never click the surface it is driven from.
+        if (!e.isFromSource(android.view.InputDevice.SOURCE_TOUCHSCREEN)) return false
+        val now = SystemClock.elapsedRealtimeNanos()
+        val idx = e.actionIndex
+        // A bar tap is a fresh finger landing in the bar; a finger already owned by a control never reaches it.
+        val isDown = e.actionMasked == MotionEvent.ACTION_DOWN || e.actionMasked == MotionEvent.ACTION_POINTER_DOWN
+        if (isDown && e.getY(idx) < barHeight) { barTap(e.getX(idx)); return true }
+        val s = surface ?: return true
+        val active = Controller.session.state == Session.State.ACTIVE
+        val out = mutableListOf<InputCommand>()
+        val t = e.eventTime
+        val y = { i: Int -> e.getY(i) - barHeight }
+        when (e.actionMasked) {
+            MotionEvent.ACTION_DOWN, MotionEvent.ACTION_POINTER_DOWN ->
+                if (active) out += s.down(e.getPointerId(idx), e.getX(idx), y(idx), t)
+            MotionEvent.ACTION_MOVE -> for (i in 0 until e.pointerCount) {
+                for (h in 0 until e.historySize) out += s.move(e.getPointerId(i), e.getHistoricalX(i, h), e.getHistoricalY(i, h) - barHeight)
+                out += s.move(e.getPointerId(i), e.getX(i), y(i))
+            }
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_POINTER_UP -> out += s.up(e.getPointerId(idx), t)
+            MotionEvent.ACTION_CANCEL -> out += s.cancelAll(t)
+        }
+        if (out.any { it !is InputCommand.Move }) performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+        Controller.dispatch(out, now)
+        invalidate()
+        return true
+    }
+
+    /** UX-04: the mode bar only reacts to a fresh touch-down in the bar, so a gesture can never switch modes. */
+    private fun barTap(x: Float) {
+        when {
+            stopRect.contains(x, barHeight / 2) -> Controller.stop()
+            resumeRect.contains(x, barHeight / 2) && Controller.session.state == Session.State.SUSPENDED -> Controller.arm()
+            modeBar.contains(x, barHeight / 2) -> {
+                val ids = Profiles.ids(context)
+                val next = ids[(ids.indexOf(Profiles.selectedId(context)) + 1) % ids.size]
+                Controller.switchProfile(next)
+            }
+        }
+        invalidate()
+    }
+
+    override fun onDraw(canvas: Canvas) {
+        rebuildIfNeeded()
+        drawBar(canvas)
+        val s = surface ?: return
+        canvas.save()
+        canvas.translate(0f, barHeight)
+        for (c in s.controls.reversed()) when (c) {
+            is JoystickControl -> {
+                circle(canvas, c.originX, c.originY, c.radius, 30, if (c.direction != null) ACCENT else LINE)
+                circle(canvas, c.knobX, c.knobY, c.radius * 0.35f, 90, LINE)
+            }
+            is CameraControl -> { box(canvas, c.rect, if (c.active) 40 else 18, LINE); text(canvas, "Camera", c.rect.centerX, c.rect.centerY) }
+            is ButtonControl -> { box(canvas, c.rect, if (c.pressed) 160 else 40, if (c.pressed) ACCENT else LINE); text(canvas, c.component.label ?: c.component.action.code, c.rect.centerX, c.rect.centerY) }
+            is RadialControl -> {
+                box(canvas, c.rect, 40, LINE); text(canvas, c.component.label ?: "Menu", c.rect.centerX, c.rect.centerY)
+                if (c.open) drawWheel(canvas, c)
+            }
+            is KeyboardControl -> c.cells.forEach { cell ->
+                val on = cell.code in c.pressedCodes || cell.code in c.latched
+                box(canvas, cell.rect.let { fold.core.Rect(it.left + 2 * dp, it.top + 2 * dp, it.right - 2 * dp, it.bottom - 2 * dp) }, if (on) 160 else 36, if (cell.code in c.latched) ACCENT else LINE)
+                text(canvas, cell.key.label ?: shortName(cell.key.key), cell.rect.centerX, cell.rect.centerY)
+            }
+            is TrackpadControl -> { box(canvas, c.rect, if (c.dragging) 60 else 22, LINE); text(canvas, if (c.dragging) "Dragging" else "Trackpad", c.rect.centerX, c.rect.centerY) }
+        }
+        canvas.restore()
+    }
+
+    private fun drawBar(canvas: Canvas) {
+        val st = Controller.session.state
+        val p = Controller.profile
+        val stateText = when (st) {
+            Session.State.ACTIVE -> "ACTIVE"
+            Session.State.SUSPENDED -> "PAUSED"
+            Session.State.ERROR -> "ERROR"
+            else -> st.name
+        }
+        fill.color = if (st == Session.State.ACTIVE) Color.rgb(28, 40, 34) else Color.rgb(48, 34, 30)
+        canvas.drawRect(0f, 0f, width.toFloat(), barHeight, fill)
+        val y = barHeight / 2 + 4 * dp
+        canvas.drawText("$stateText  ·  ${Controller.status}", 10 * dp, y, header)
+        stopRect = RectF(width - 70 * dp, 0f, width.toFloat(), barHeight)
+        resumeRect = RectF(width - 150 * dp, 0f, width - 74 * dp, barHeight)
+        modeBar = RectF(width - 330 * dp, 0f, width - 154 * dp, barHeight)
+        canvas.drawText("Stop", stopRect.centerX(), y, label)
+        if (st == Session.State.SUSPENDED) canvas.drawText("Resume", resumeRect.centerX(), y, label)
+        canvas.drawText("Profile: ${p?.name ?: "-"} ⇄", modeBar.centerX(), y, label)
+    }
+
+    private fun drawWheel(canvas: Canvas, c: RadialControl) {
+        val n = c.component.sectors.size
+        val r = 110 * dp
+        // The drawn wheel may shift to stay on screen; the logical origin used for selection does not (RM-03).
+        val cx = c.originX.coerceIn(r, width - r)
+        val cy = c.originY.coerceIn(r, height - barHeight - r)
+        circle(canvas, cx, cy, r, 220, LINE)
+        circle(canvas, cx, cy, c.component.deadzoneDp * dp, 255, LINE)
+        c.component.sectors.forEachIndexed { i, sector ->
+            val a = i * 2 * PI / n - PI / 2
+            val x = cx + (r * 0.68f * cos(a)).toFloat(); val y = cy + (r * 0.68f * sin(a)).toFloat()
+            if (i == c.highlighted) circle(canvas, x, y, 30 * dp, 200, ACCENT)
+            text(canvas, sector.label, x, y)
+        }
+    }
+
+    private fun circle(canvas: Canvas, x: Float, y: Float, r: Float, alpha: Int, line: Int) {
+        fill.color = Color.argb(alpha, 34, 36, 46); canvas.drawCircle(x, y, r, fill)
+        stroke.color = line; canvas.drawCircle(x, y, r, stroke)
+    }
+
+    private fun box(canvas: Canvas, r: fold.core.Rect, alpha: Int, line: Int) {
+        val rf = RectF(r.left + 2 * dp, r.top + 2 * dp, r.right - 2 * dp, r.bottom - 2 * dp)
+        fill.color = Color.argb(alpha + 40, 40, 42, 54); canvas.drawRoundRect(rf, 10 * dp, 10 * dp, fill)
+        stroke.color = line; canvas.drawRoundRect(rf, 10 * dp, 10 * dp, stroke)
+    }
+
+    private fun text(canvas: Canvas, s: String, x: Float, y: Float) = canvas.drawText(s, x, y + label.textSize / 3, label)
+
+    private fun shortName(k: String) = SHORT[k] ?: k.removePrefix("KEYCODE_")
+
+    companion object {
+        private val LINE = Color.argb(90, 180, 185, 210)
+        private val ACCENT = Color.rgb(120, 190, 255)
+        private val SHORT = mapOf(
+            "KEYCODE_DEL" to "⌫", "KEYCODE_FORWARD_DEL" to "Del", "KEYCODE_MOVE_HOME" to "Home", "KEYCODE_MOVE_END" to "End",
+            "KEYCODE_PAGE_UP" to "PgUp", "KEYCODE_PAGE_DOWN" to "PgDn", "KEYCODE_INSERT" to "Ins", "KEYCODE_ESCAPE" to "Esc",
+            "KEYCODE_DPAD_UP" to "↑", "KEYCODE_DPAD_DOWN" to "↓", "KEYCODE_DPAD_LEFT" to "←", "KEYCODE_DPAD_RIGHT" to "→",
+            "KEYCODE_SPACE" to "", "KEYCODE_GRAVE" to "`", "KEYCODE_MINUS" to "-", "KEYCODE_EQUALS" to "=",
+            "KEYCODE_LEFT_BRACKET" to "[", "KEYCODE_RIGHT_BRACKET" to "]", "KEYCODE_BACKSLASH" to "\\", "KEYCODE_SEMICOLON" to ";",
+            "KEYCODE_APOSTROPHE" to "'", "KEYCODE_COMMA" to ",", "KEYCODE_PERIOD" to ".", "KEYCODE_SLASH" to "/",
+            "KEYCODE_SHIFT_LEFT" to "Shift", "KEYCODE_SHIFT_RIGHT" to "Shift", "KEYCODE_CTRL_LEFT" to "Ctrl", "KEYCODE_CTRL_RIGHT" to "Ctrl",
+            "KEYCODE_ALT_LEFT" to "Alt", "KEYCODE_ALT_RIGHT" to "Alt", "KEYCODE_META_LEFT" to "Super", "KEYCODE_CAPS_LOCK" to "Caps",
+            "KEYCODE_TAB" to "Tab", "KEYCODE_ENTER" to "Enter",
+        )
+    }
+}
