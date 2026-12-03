@@ -6,6 +6,8 @@ import android.content.ComponentName
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Color
+import android.content.res.ColorStateList
+import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.Icon
 import android.os.Bundle
 import android.view.Gravity
@@ -27,8 +29,17 @@ class SettingsActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         Controller.init(this)
-        root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(48, 48, 48, 48) }
-        setContentView(ScrollView(this).apply { setBackgroundColor(Color.rgb(16, 17, 22)); addView(root) })
+        root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(24), dp(8), dp(24), dp(32)) }
+        val scroll = ScrollView(this).apply {
+            setBackgroundColor(Color.rgb(20, 24, 25))
+            addView(root)
+            setOnApplyWindowInsetsListener { view, insets ->
+                val safe = insets.getInsets(android.view.WindowInsets.Type.displayCutout() or android.view.WindowInsets.Type.systemBars())
+                view.setPadding(safe.left, safe.top, safe.right, safe.bottom)
+                insets
+            }
+        }
+        setContentView(scroll)
         Shizuku.addRequestPermissionResultListener(permission)
     }
 
@@ -38,7 +49,7 @@ class SettingsActivity : Activity() {
 
     private fun render() {
         root.removeAllViews()
-        heading("foldkbm")
+        heading("foldkbm", title = true)
         val running = runCatching { Shizuku.pingBinder() }.getOrDefault(false)
         val granted = running && Shizuku.checkSelfPermission() == PackageManager.PERMISSION_GRANTED
         heading("1. Shizuku")
@@ -66,7 +77,9 @@ class SettingsActivity : Activity() {
         val group = RadioGroup(this)
         Profiles.ids(this).forEach { id ->
             group.addView(RadioButton(this).apply {
-                text = Profiles.load(context, id).name; setTextColor(Color.WHITE); isChecked = id == selected
+                text = Profiles.load(context, id).name; setTextColor(Color.rgb(239, 244, 239)); isChecked = id == selected
+                buttonTintList = ColorStateList.valueOf(Color.rgb(118, 185, 0))
+                minHeight = dp(48)
                 setOnClickListener { Controller.switchProfile(id); render() }
             })
         }
@@ -78,7 +91,7 @@ class SettingsActivity : Activity() {
         heading("Session")
         body("State: ${Controller.session.state}" + (Controller.status.takeIf { it.isNotBlank() }?.let { "\n$it" } ?: ""))
         body("Latency (touch → backend ack): ${Controller.metrics.summary()}")
-        button("Stop and restore layout") { Controller.stop() }
+        button("Stop and restore layout", enabled = Controller.session.state != foldkbm.core.Session.State.DISABLED) { Controller.stop() }
         button("Copy debug report") { copyReport() }
     }
 
@@ -128,9 +141,33 @@ class SettingsActivity : Activity() {
 
     private fun toast(s: String) = android.widget.Toast.makeText(this, s, android.widget.Toast.LENGTH_LONG).show()
 
-    private fun heading(s: String) = root.addView(TextView(this).apply { text = s; textSize = 20f; setTextColor(Color.WHITE); setPadding(0, 32, 0, 8) })
-    private fun body(s: String) = root.addView(TextView(this).apply { text = s; textSize = 15f; setTextColor(Color.LTGRAY) })
-    private fun button(s: String, onClick: () -> Unit) = root.addView(Button(this).apply { text = s; gravity = Gravity.CENTER; minHeight = 48 * resources.displayMetrics.density.toInt(); setOnClickListener { onClick() } })
+    private fun dp(value: Int) = (value * resources.displayMetrics.density).toInt()
+
+    private fun heading(s: String, title: Boolean = false) = root.addView(TextView(this).apply {
+        text = s; textSize = if (title) 28f else 18f; setTextColor(Color.rgb(239, 244, 239))
+        setTypeface(typeface, android.graphics.Typeface.BOLD)
+        setPadding(0, dp(if (title) 20 else 24), 0, dp(8))
+    })
+
+    private fun body(s: String) = root.addView(TextView(this).apply {
+        text = s; textSize = 15f; setTextColor(Color.rgb(192, 204, 196))
+        setLineSpacing(dp(4).toFloat(), 1f)
+    })
+
+    private fun button(s: String, enabled: Boolean = true, onClick: () -> Unit) {
+        val shape = GradientDrawable().apply {
+            cornerRadius = dp(14).toFloat()
+            setColor(Color.rgb(42, 51, 47))
+            setStroke(dp(1), Color.rgb(85, 109, 89))
+        }
+        val b = Button(this).apply {
+            text = s; isAllCaps = false; textSize = 14f; setTextColor(Color.rgb(239, 244, 239))
+            gravity = Gravity.CENTER; minHeight = dp(48); isEnabled = enabled; alpha = if (enabled) 1f else 0.45f
+            background = android.graphics.drawable.RippleDrawable(ColorStateList.valueOf(Color.rgb(84, 135, 28)), shape, null)
+            setOnClickListener { onClick() }
+        }
+        root.addView(b, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) })
+    }
 
     companion object { private const val IMPORT = 1; private const val EXPORT = 2 }
 }

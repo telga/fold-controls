@@ -33,15 +33,15 @@ class ControlView(context: Context) : View(context) {
     private val dp = resources.displayMetrics.density
     private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
     private val stroke = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = 1.5f * dp }
-    private val label = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.argb(220, 235, 235, 245); textAlign = Paint.Align.CENTER; textSize = 13 * dp }
-    private val header = Paint(label).apply { textAlign = Paint.Align.LEFT; textSize = 12 * dp }
+    private val label = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.rgb(239, 244, 239); textAlign = Paint.Align.CENTER; textSize = 13 * dp; isFakeBoldText = true }
+    private val header = Paint(label).apply { textAlign = Paint.Align.LEFT; textSize = 12 * dp; isFakeBoldText = false }
     private val onChange: () -> Unit = { post { rebuildIfNeeded(); invalidate() } }
     private var modeBar = RectF()
     private var stopRect = RectF()
     private var resumeRect = RectF()
 
     init {
-        setBackgroundColor(Color.rgb(16, 17, 22))
+        setBackgroundColor(Color.rgb(20, 24, 25))
         isHapticFeedbackEnabled = true
     }
 
@@ -182,16 +182,33 @@ class ControlView(context: Context) : View(context) {
             Session.State.ERROR -> "ERROR"
             else -> st.name
         }
-        fill.color = if (st == Session.State.ACTIVE) Color.rgb(28, 40, 34) else Color.rgb(48, 34, 30)
+        fill.color = Color.rgb(29, 35, 34)
         canvas.drawRect(0f, 0f, width.toFloat(), barHeight, fill)
         val y = barHeight / 2 + 4 * dp
-        canvas.drawText("$stateText  ·  ${Controller.status}", 10 * dp, y, header)
         stopRect = RectF(width - 70 * dp, 0f, width.toFloat(), barHeight)
         resumeRect = RectF(width - 150 * dp, 0f, width - 74 * dp, barHeight)
-        modeBar = RectF(width - 330 * dp, 0f, width - 154 * dp, barHeight)
+        val compact = width < 550 * dp
+        val profileWidth = if (compact) minOf(176 * dp, maxOf(48 * dp, width - 241 * dp)) else 176 * dp
+        modeBar = RectF(width - 154 * dp - profileWidth, 0f, width - 154 * dp, barHeight)
+        val inset = 3 * dp
+        fill.color = if (st == Session.State.ACTIVE) ACCENT else Color.rgb(222, 139, 100)
+        canvas.drawCircle(13 * dp, barHeight / 2, 3 * dp, fill)
+        canvas.save()
+        canvas.clipRect(22 * dp, 0f, modeBar.left - 5 * dp, barHeight)
+        canvas.drawText(if (compact) stateText else "$stateText  ·  ${Controller.status}", 22 * dp, y, header)
+        canvas.restore()
+        fill.color = Color.rgb(42, 51, 47)
+        canvas.drawRoundRect(RectF(modeBar.left + inset, inset, modeBar.right - inset, barHeight - inset), 11 * dp, 11 * dp, fill)
+        val profileName = android.text.TextUtils.ellipsize(p?.name ?: "Profile", android.text.TextPaint(label), profileWidth - 38 * dp, android.text.TextUtils.TruncateAt.END)
+        canvas.drawText(if (profileWidth < 90 * dp) "⇄" else "$profileName  ⇄", modeBar.centerX(), y, label)
+        if (st == Session.State.SUSPENDED) {
+            fill.color = Color.rgb(55, 78, 40)
+            canvas.drawRoundRect(RectF(resumeRect.left + inset, inset, resumeRect.right - inset, barHeight - inset), 11 * dp, 11 * dp, fill)
+            canvas.drawText("Resume", resumeRect.centerX(), y, label)
+        }
+        fill.color = Color.rgb(95, 45, 44)
+        canvas.drawRoundRect(RectF(stopRect.left + inset, inset, stopRect.right - inset, barHeight - inset), 11 * dp, 11 * dp, fill)
         canvas.drawText("Stop", stopRect.centerX(), y, label)
-        if (st == Session.State.SUSPENDED) canvas.drawText("Resume", resumeRect.centerX(), y, label)
-        canvas.drawText("Profile: ${p?.name ?: "-"} ⇄", modeBar.centerX(), y, label)
     }
 
     private fun drawWheel(canvas: Canvas, c: RadialControl) {
@@ -200,10 +217,13 @@ class ControlView(context: Context) : View(context) {
         // Drawn where the engine clamped it; selection still uses the touch-down origin (RM-03).
         val cx = c.wheelX; val cy = c.wheelY
         val oval = RectF(cx - r, cy - r, cx + r, cy + r)
-        fill.color = Color.argb(235, 24, 26, 34); canvas.drawCircle(cx, cy, r, fill)
+        fill.color = Color.rgb(32, 39, 37); canvas.drawCircle(cx, cy, r, fill)
         c.highlighted?.let { i ->
-            fill.color = Color.argb(150, 120, 190, 255)
-            canvas.drawArc(oval, -90f + (i - 0.5f) * 360f / n, 360f / n, true, fill)
+            val start = -90f + (i - 0.5f) * 360f / n
+            fill.color = Color.rgb(55, 110, 0)
+            canvas.drawArc(oval, start, 360f / n, true, fill)
+            stroke.color = ACCENT
+            canvas.drawArc(oval, start, 360f / n, true, stroke)
         }
         stroke.color = LINE
         for (i in 0 until n) {
@@ -212,7 +232,7 @@ class ControlView(context: Context) : View(context) {
                 cx + (r * cos(a)).toFloat(), cy + (r * sin(a)).toFloat(), stroke)
         }
         canvas.drawCircle(cx, cy, r, stroke)
-        fill.color = Color.rgb(24, 26, 34); canvas.drawCircle(cx, cy, c.component.deadzoneDp * dp, fill)
+        fill.color = Color.rgb(32, 39, 37); canvas.drawCircle(cx, cy, c.component.deadzoneDp * dp, fill)
         canvas.drawCircle(cx, cy, c.component.deadzoneDp * dp, stroke)
         c.component.sectors.forEachIndexed { i, sector ->
             val a = (i * 360.0 / n - 90) * PI / 180
@@ -221,9 +241,9 @@ class ControlView(context: Context) : View(context) {
         text(canvas, if (c.highlighted == null) "Cancel" else "", cx, cy, small = true)
     }
 
-    /** Pressed/held controls (accent outline) fill with accent; idle ones stay dark. */
+    /** Soft graphite controls; held controls are vivid green without sacrificing label contrast. */
     private fun tint(alpha: Int, line: Int) =
-        if (line == ACCENT) Color.argb(minOf(alpha, 150), 120, 190, 255) else Color.argb(alpha, 40, 42, 54)
+        if (line == ACCENT) Color.argb(minOf(alpha, 170), 68, 116, 10) else Color.argb(alpha, 53, 63, 60)
 
     private fun circle(canvas: Canvas, x: Float, y: Float, r: Float, alpha: Int, line: Int) {
         fill.color = tint(alpha, line); canvas.drawCircle(x, y, r, fill)
@@ -250,8 +270,8 @@ class ControlView(context: Context) : View(context) {
     private fun shortName(k: String) = SHORT[k] ?: k.removePrefix("KEYCODE_")
 
     companion object {
-        private val LINE = Color.argb(90, 180, 185, 210)
-        private val ACCENT = Color.rgb(120, 190, 255)
+        private val LINE = Color.argb(185, 103, 121, 113)
+        private val ACCENT = Color.rgb(118, 185, 0)
         private val SHORT = mapOf(
             "KEYCODE_DEL" to "⌫", "KEYCODE_FORWARD_DEL" to "Del", "KEYCODE_MOVE_HOME" to "Home", "KEYCODE_MOVE_END" to "End",
             "KEYCODE_PAGE_UP" to "PgUp", "KEYCODE_PAGE_DOWN" to "PgDn", "KEYCODE_INSERT" to "Ins", "KEYCODE_ESCAPE" to "Esc",
