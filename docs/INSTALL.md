@@ -43,7 +43,9 @@ Shizuku stops when the phone reboots. Repeat step 4 after a reboot (pairing is r
 4. If the bar says **PAUSED**, tap the game once, then **Resume**.
 5. Done: tap the tile again, or **Stop** in the control bar. The game goes back to full screen.
 
-Controls: left joystick = WASD, centre zone = camera, right column = skills 1 to 0, top row = menus and F1 to F4, **Menu** = hold and swipe for Map / Inventory / Hero / Trading / Swap / Escape, bottom = Jump, Dodge, LMB, RMB. The bar at the top switches profile (`Profile: … ⇄`).
+Controls: left thumb anywhere bottom-left = joystick (WASD). Right thumb: the round **Camera** disc, skills 1 to 5 around it, 6 to 0 on the outer ring, Dodge / Jump / F / Swap on the right edge. **Menu** (left of skill 1): hold, flick toward an option, let go. Let go in the middle to cancel. Top strip: Esc, Target, F1 to F5, LMB, RMB. The bar above switches profile (`Profile: … ⇄`), resumes and stops.
+
+Mount (X) and Mastery (J) on the wheel are placeholders: GW2 has no default for them. Set the same keys in GW2, or change the profile (below).
 
 ## 5. When something is off
 
