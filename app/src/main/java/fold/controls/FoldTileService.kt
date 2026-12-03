@@ -16,6 +16,7 @@ class FoldTileService : TileService() {
 
     override fun onClick() {
         Controller.init(this)
+        android.util.Log.i("FoldControls", "tile click in state ${Controller.session.state}")
         when (Controller.session.state) {
             Session.State.DISABLED, Session.State.ERROR -> {
                 if (!Controller.start()) {

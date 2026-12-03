@@ -123,6 +123,7 @@ object Controller {
 
     fun stop() {
         if (session.state == Session.State.DISABLED) return
+        Log.i(TAG, "latency ${metrics.summary()}")
         reset()
         val svc = service; val task = targetTask
         worker.execute { runCatching { if (task >= 0) svc?.unsplit(task) } }
@@ -172,8 +173,10 @@ object Controller {
         if (commands.isEmpty() || session.state != Session.State.ACTIVE) return
         val epoch = session.epoch
         synchronized(queue) {
+            // NF-04: the queue is bounded. Key transitions may never be dropped, so a stalled backend ends the
+            // session (which releases everything) instead of growing the queue or discarding input.
+            if (queue.size >= MAX_QUEUE) { metrics.overflow++; main.post { fail("input backend stalled") }; return }
             queue.addLast(Pending(epoch, commands, touchAtNanos))
-            if (queue.size > MAX_QUEUE) metrics.overflow++
             if (draining) return
             draining = true
         }
