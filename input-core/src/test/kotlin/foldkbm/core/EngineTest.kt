@@ -260,6 +260,13 @@ class EngineTest {
         val wheel = p.components.filterIsInstance<Component.RadialMenu>().single()
         assertEquals(Glyph.JUMP, jump.icon)
         assertEquals(Glyph.RADIAL, wheel.icon)
+        val buttons = p.components.filterIsInstance<Component.Button>().associateBy { it.id }
+        assertEquals("KEYCODE_R", buttons.getValue("autorun").action.code)
+        assertEquals("KEYCODE_Q", buttons.getValue("weapon-swap").action.code)
+        assertEquals("KEYCODE_F1", buttons.getValue("swap").action.code)
+        assertEquals("F1", buttons.getValue("swap").label)
+        // Dodge and Jump moved left of the new far-right column.
+        assertTrue(buttons.getValue("dodge").bounds[0] < buttons.getValue("autorun").bounds[0])
         assertEquals(Glyph.MAP, wheel.sectors[0].icon)
         val encoded = Profiles.encode(p)
         assertEquals(p, Profiles.parse(encoded))

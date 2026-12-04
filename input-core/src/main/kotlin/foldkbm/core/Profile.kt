@@ -35,7 +35,7 @@ enum class Glyph {
     @SerialName("interact") INTERACT, @SerialName("swap") SWAP, @SerialName("map") MAP,
     @SerialName("inventory") INVENTORY, @SerialName("hero") HERO, @SerialName("trading") TRADING,
     @SerialName("close") CLOSE, @SerialName("guild") GUILD, @SerialName("mastery") MASTERY,
-    @SerialName("mount") MOUNT,
+    @SerialName("mount") MOUNT, @SerialName("autorun") AUTORUN,
 }
 
 @Serializable

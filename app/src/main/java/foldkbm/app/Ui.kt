@@ -63,6 +63,7 @@ internal object Ui {
         Glyph.GUILD -> 0xe7ef // group
         Glyph.MASTERY -> 0xe8d0 // stars
         Glyph.MOUNT -> 0xe50a // hiking
+        Glyph.AUTORUN -> 0xea50 // double_arrow
     }.toChar().toString()
 
     fun card(c: Context, color: Int = surface, radiusDp: Int = cardRadiusDp): GradientDrawable = GradientDrawable().apply {

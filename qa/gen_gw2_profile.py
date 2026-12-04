@@ -67,10 +67,14 @@ def build():
 
     # Right edge column: the panic buttons biggest and lowest, nearest the resting thumb.
     rx = W - 40
-    button("dodge", "Dodge", "KEYCODE_V", rx - 2, H - 38, 68, icon="dodge")
-    button("jump", "Jump", "KEYCODE_SPACE", rx, H - 118, 58, icon="jump")
+    # Dodge/Jump step left one column; Autorun and weapon swap take the far-right slots.
+    lx = rx - 74
+    button("dodge", "Dodge", "KEYCODE_V", lx, H - 38, 68, icon="dodge")
+    button("jump", "Jump", "KEYCODE_SPACE", lx, H - 118, 58, icon="jump")
+    button("autorun", "Autorun", "KEYCODE_R", rx, H - 38, 56, icon="autorun")
+    button("weapon-swap", "Swap", "KEYCODE_Q", rx, H - 112, 56, icon="swap")
     button("interact", "F", "KEYCODE_F", rx, H - 186, 50, icon="interact")
-    button("swap", "Swap", "KEYCODE_GRAVE", rx, H - 246, 50, icon="swap")
+    button("swap", "F1", "KEYCODE_F1", rx, H - 246, 50)
 
     # Right-thumb radial trigger in the open pocket between skill 5 and the action column.
     # The wheel opens temporarily over nearby controls; its centre stays on the trigger at this aspect.

@@ -576,6 +576,12 @@ def zoom_and_middle(d, L, run):
     k = initial_downs(settle(d))
     run.check("ZOOM", "+ sends Page Up, - sends Page Down",
               k == [("down", "KEYCODE_PAGE_UP"), ("up", "KEYCODE_PAGE_UP"), ("down", "KEYCODE_PAGE_DOWN"), ("up", "KEYCODE_PAGE_DOWN")], f"{k}")
+    d.clear_log()
+    for cid in ("autorun", "weapon-swap", "swap"):
+        x, y = L.center(cid); d.touch({6: (x, y)}); time.sleep(.1); d.touch({6: None}); time.sleep(.1)
+    k = initial_downs(settle(d))
+    run.check("ACTIONS", "Autorun sends R, weapon Swap sends Q, F1 button sends F1",
+              k == [(a, c) for c in ("KEYCODE_R", "KEYCODE_Q", "KEYCODE_F1") for a in ("down", "up")], f"{k}")
     capture(d, True)
     d.clear_log()
     x, y = L.center("mmb"); d.touch({6: (x, y)}); time.sleep(.2); d.touch({6: None})
