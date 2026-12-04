@@ -45,7 +45,7 @@ API used: Shizuku 13.1.5 `bindUserService`; `/system/bin/uinput -` (JSON registe
 | T18 desktop typing, chords, sticky modifier, F-keys | Pass |
 | T19 trackpad move / tap / drag / two-finger scroll | Pass |
 | T20 Linux desktop session | Not run: no Termux X11 on the emulator |
-| T21 latency + random cancellation | Pass: 1,000 randomized gesture rounds with zero stuck keys (unit); touch-to-ack p50 0.4 ms, p95 8.6 ms, p99 9.7 ms, 0 overflow (emulator, n=135) |
+| T21 latency + random cancellation | Pass: 1,000 randomized gesture rounds with zero stuck keys (unit); latest emulator p50/p95/p99 and overflow in `evidence/report.json` |
 | T22 clean install onboarding | Partly: settings flow exists; not walked by a new user |
 
 Latency is touch receipt to backend acknowledgement. It does not include delivery to the target or GFN network time.

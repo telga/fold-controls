@@ -214,7 +214,10 @@ internal class ControlArtwork(context: Context) {
                 canvas.drawRoundRect(RectF(rect.centerX() - 8 * dp, rect.top + 4 * dp, rect.centerX() + 8 * dp, rect.top + 6 * dp), 2 * dp, 2 * dp, paint)
             }
             val name = cell.key.label ?: shortKey(cell.key.key)
-            caption(canvas, name, rect.centerX(), rect.centerY(), if (name.length > 5) 9f else 12f,
+            // Shrink long names to the key, never past 8sp; narrow keys keep their label inside their own cap.
+            var size = if (name.length > 3) 11f else 12f
+            while (size > 8f && labelWidth(name, size) > rect.width() - 6 * dp) size -= .5f
+            caption(canvas, name, rect.centerX(), rect.centerY(), size,
                 if (on) Ui.accent else if (name.length > 1) Ui.secondary else Ui.text, on)
         }
     }

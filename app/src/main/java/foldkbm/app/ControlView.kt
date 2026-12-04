@@ -155,15 +155,15 @@ class ControlView(context: Context) : View(context) {
         val wheel = open ?: wheelVisual?.takeIf { closing && closeProgress < 1f && Controller.session.state == Session.State.ACTIVE }
         canvas.save()
         canvas.translate(areaLeft, areaTop)
-        val animatingPress = art.controls(canvas, s, Controller.session.state == Session.State.ACTIVE, wheel != null, now)
-        if (animatingPress) postInvalidateOnAnimation()
+        art.controls(canvas, s, Controller.session.state == Session.State.ACTIVE, open != null, now).let { if (it) postInvalidateOnAnimation() }
         if (wheel != null) {
             val opening = open != null && now - wheelOpenedAt < Ui.openMs
             val progress = if (opening) ((now - wheelOpenedAt).toFloat() / Ui.openMs).coerceIn(0f, 1f) else 1f
-            val alpha = if (closing) (255 * (1f - closeProgress)).toInt() else (255 * (.5f + .5f * progress)).toInt()
+            val alpha = if (closing) (150 * (1f - closeProgress)).toInt() else (255 * (.5f + .5f * progress)).toInt()
             val layer = canvas.saveLayerAlpha(wheel.wheelX - wheel.wheelRadius - 5 * dp, wheel.wheelY - wheel.wheelRadius - 5 * dp,
                 wheel.wheelX + wheel.wheelRadius + 5 * dp, wheel.wheelY + wheel.wheelRadius + 5 * dp, alpha)
-            val scale = if (closing) 1f + .035f * closeProgress else .94f + .06f * progress
+            // Closing collapses into the trigger at once: controls beneath are live again at release.
+            val scale = if (closing) .3f - .1f * closeProgress else .94f + .06f * progress
             canvas.scale(scale, scale, wheel.wheelX, wheel.wheelY)
             val selected = if (open != null) open.highlighted else wheelLastSector
             val selectionProgress = ((now - wheelSelectedAt).toFloat() / Ui.selectMs).coerceIn(0f, 1f)

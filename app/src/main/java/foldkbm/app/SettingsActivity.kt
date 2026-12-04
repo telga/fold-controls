@@ -44,6 +44,10 @@ class SettingsActivity : Activity() {
             setOnApplyWindowInsetsListener { view, insets ->
                 val safe = insets.getInsets(android.view.WindowInsets.Type.displayCutout() or android.view.WindowInsets.Type.systemBars())
                 view.setPadding(safe.left, safe.top, safe.right, safe.bottom)
+                // Size the column from the post-inset viewport so side cutouts never crop the cards.
+                root.layoutParams = (root.layoutParams as FrameLayout.LayoutParams).apply {
+                    width = minOf(resources.displayMetrics.widthPixels - safe.left - safe.right - dp(48), dp(680)).coerceAtLeast(dp(240))
+                }
                 insets
             }
         }
