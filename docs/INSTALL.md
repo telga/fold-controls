@@ -9,12 +9,12 @@ Build it (or use the copy in `dist/`):
 ```fish
 cd ~/Projects/fold-controls
 ./gradlew :app:assembleRelease
-cp app/build/outputs/apk/release/app-release.apk dist/foldkbm-0.5.apk
+cp app/build/outputs/apk/release/app-release.apk dist/foldkbm-0.6.apk
 ```
 
 Then either:
 
-- **USB / wireless adb:** `adb install -r dist/foldkbm-0.5.apk`
+- **USB / wireless adb:** `adb install -r dist/foldkbm-0.6.apk`
 - **No adb:** send the APK to yourself (Drive, KDE Connect, email), open it on the phone, allow "Install unknown apps" for that app when Android asks.
 
 Later builds install over this one and keep your settings, because they're signed with the same dogfood key (`~/.config/foldkbm/dogfood.jks`). Back that key up; if it's lost, the next build needs an uninstall first.

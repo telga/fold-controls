@@ -17,9 +17,9 @@ GAP = 6.0                      # minimum dp between drawn controls
 PILL_TOP, PILL_BOTTOM = 2.0, 42.0
 
 # Right thumb cluster: camera disc, skills 1-5 on an inner arc, 6-0 on an outer arc (angles from +x, CCW).
-CAMERA = (610.0, 256.0, 92.0)  # centre x, centre y, radius
-INNER_R, INNER_ANGLES, INNER_D = 130.0, [205, 177, 149, 121, 93], 56.0
-OUTER_R, OUTER_FROM, OUTER_TO, OUTER_D = 192.0, 165.0, 100.0, 46.0
+CAMERA = (608.0, 241.0, 104.0)  # centre x, centre y, radius (enlarged; arcs follow it)
+INNER_R, INNER_ANGLES, INNER_D = 138.0, [205, 177, 149, 121, 93], 56.0
+OUTER_R, OUTER_FROM, OUTER_TO, OUTER_D = 195.0, 180.0, 100.0, 46.0
 
 SECTORS = [("Map", "KEYCODE_M", "map"), ("Inventory", "KEYCODE_I", "inventory"),
            ("Hero", "KEYCODE_H", "hero"), ("Trading", "KEYCODE_O", "trading"),
